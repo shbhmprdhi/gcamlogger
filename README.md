@@ -18,14 +18,14 @@ Device validation and CI build verification are pending. This preview does **not
 
 ## Build / release
 
-Use GitHub Actions > Android CI and release. Pushes to main/master and pull requests build debug APKs. To publish a signed preview, select Run workflow on the default branch and enable publish after adding these repository Actions secrets:
+Use GitHub Actions > Android CI and release. Pushes to main/master and pull requests build debug APKs. On pushes to the default branch, CI automatically publishes a signed beta release when the app version is newer than all existing releases, after debug tests, lint and signing verification succeed. Manual Run workflow with publish enabled is a fallback. Add these repository Actions secrets:
 
 - ANDROID_KEYSTORE_BASE64
 - ANDROID_KEYSTORE_PASSWORD
 - ANDROID_KEY_ALIAS
 - ANDROID_KEY_PASSWORD
 
-The workflow uses a temporary keystore, verifies APK signature and publishes v0.1.1-beta. Install the signed APK rather than a debug build if you want future release updates. Future versions require incrementing versionCode and versionName and updating the release tag in CI.
+The workflow uses a temporary keystore, verifies APK signature and version and publishes a beta tag derived from versionName. Install the signed APK rather than a debug build if you want future release updates. Future versions require incrementing both versionCode and versionName and updating CHANGELOG.md; the workflow generates the release tag automatically. Existing releases are not overwritten.
 
 Local build: install JDK 17, Android SDK 36 and Gradle 8.11.1, then run `gradle :app:assembleDebug`.
 
