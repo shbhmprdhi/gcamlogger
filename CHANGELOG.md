@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.1 — Android 16 adaptation
+
+- Compile and target API 36, retaining Android 11 minimum.
+- Report Android 16 hybrid exposure, color temperature/tint, night indicator and HEIC Ultra HDR capabilities where exposed.
+- Handle Android foreground service timeout with partial-session retention.
+- Explicit Android 16 SDK setup in CI. Active validation of new camera controls remains pending.
+
 ## 0.1.0 — diagnostic preview
 
 - Local Wireless ADB pairing and shell verification.
