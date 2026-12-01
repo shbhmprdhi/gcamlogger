@@ -60,6 +60,9 @@ class MainActivity : ComponentActivity() {
         var connected by remember { mutableStateOf(Adb.verified) }
         var release by remember { mutableStateOf<Updater.Release?>(null) }
         var channel by remember { mutableStateOf("Stable") }
+        var rawId by remember { mutableStateOf("0") }
+        var rawIso by remember { mutableStateOf("100") }
+        var rawExposure by remember { mutableStateOf("10") }
         val scope=rememberCoroutineScope()
         LaunchedEffect(Unit) { while(true) { active=RecordingService.active; recordingState=RecordingService.state; connected=Adb.verified; delay(750) } }
         fun work(task:suspend ()->Unit) {
@@ -121,7 +124,24 @@ class MainActivity : ComponentActivity() {
             }
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                    Text("3 • Evidence and reports",style=MaterialTheme.typography.titleLarge)
+                    Text("3 • RAW sample lab",style=MaterialTheme.typography.titleLarge)
+                    Text("Close Mi Camera/GCam. Use a steady phone and a uniformly illuminated target. For dark frames cover the lens. Use camera IDs and ISO/exposure ranges from the hardware scan. Three DNGs and actual capture metadata will be saved per run.")
+                    OutlinedTextField(rawId,{rawId=it},label={Text("Camera ID")},singleLine=true)
+                    OutlinedTextField(rawIso,{rawIso=it},label={Text("ISO")},singleLine=true)
+                    OutlinedTextField(rawExposure,{rawExposure=it},label={Text("Exposure (ms)")},singleLine=true)
+                    Button(enabled=!active&&!busy,onClick={
+                        if(checkSelfPermission(Manifest.permission.CAMERA)!=PackageManager.PERMISSION_GRANTED) {
+                            requestPermissions(); status="Grant camera access and repeat"
+                        } else work {
+                            val result=withContext(Dispatchers.IO){RawLab.capture(this@MainActivity,rawId,rawIso.toInt(),rawExposure.toDouble())}
+                            status="RAW sample set saved: "+result.name
+                        }
+                    }) { Text("Capture 3 RAW frames") }
+                }
+            }
+            Card(Modifier.fillMaxWidth()) {
+                Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
+                    Text("4 • Evidence and reports",style=MaterialTheme.typography.titleLarge)
                     OutlinedButton(onClick={media.launch(arrayOf("image/*","video/*","application/octet-stream"))},enabled=!active&&!busy) { Text("Import selected photos / videos") }
                     Button(onClick={work { val zip=withContext(Dispatchers.IO){Diagnostics.zip(this@MainActivity)}; share(zip) }},enabled=!busy&&!active) { Text("Share diagnostic ZIP") }
                     Text("Review the archive before sharing. Imported media can contain private details and location metadata. No automatic upload.")
@@ -129,7 +149,7 @@ class MainActivity : ComponentActivity() {
             }
             Card(Modifier.fillMaxWidth()) {
                 Column(Modifier.padding(16.dp),verticalArrangement=Arrangement.spacedBy(8.dp)) {
-                    Text("4 • Updates",style=MaterialTheme.typography.titleLarge)
+                    Text("5 • Updates",style=MaterialTheme.typography.titleLarge)
                     Row(horizontalArrangement=Arrangement.spacedBy(6.dp)) {
                         listOf("Stable","Beta","Nightly").forEach { c -> FilterChip(selected=channel==c,onClick={channel=c},label={Text(c)}) }
                     }
@@ -139,7 +159,7 @@ class MainActivity : ComponentActivity() {
                     }},enabled=!busy&&!active) { Text("Check for updates") }
                 }
             }
-            Text("Preview build: hardware data and passive logs are available; active RAW calibration and XML mapping are planned.",style=MaterialTheme.typography.bodySmall)
+            Text("Preview build: hardware data and passive logs are available; manual RAW sampling is experimental; fitted calibration and XML mapping are planned.",style=MaterialTheme.typography.bodySmall)
         }
         release?.let { r ->
             AlertDialog(onDismissRequest={release=null},title={Text("Update available • "+r.tag)},text={
