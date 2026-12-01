@@ -1,5 +1,34 @@
 # GCamLogger
 
-Phone-only Camera2 and camera HAL diagnostics for Xiaomi lisa and other Android devices. Rootless by default. Kotlin / Jetpack Compose.
+Rootless, phone-only camera diagnostics and GCam tuning evidence collection. First target: Xiaomi 11 Lite NE 5G (lisa).
 
-Development status: initial diagnostic foundation; device testing and scientific calibration are pending. See docs for limitations. Never commit signing keys or private diagnostic exports.
+## 0.1.0 preview
+
+Kotlin 2.1.20, Jetpack Compose Material 3, Android Gradle Plugin 8.9.2, Gradle 8.11.1, JDK 17, Android 11+ (target API 35). Embedded libadb-android 3.1.1 using localhost Wireless debugging.
+
+- Pair using the pairing port/code, then connect using the separate connection port.
+- Scan Camera2 characteristics, stream maps and selected shell/HAL diagnostics.
+- Record camera service snapshots and filtered recent logcat; optional camera tag monitor if the ROM supports it.
+- Guided manual test progression in a foreground-service notification.
+- Experimental foreground manual RAW lab: three timestamp-matched DNGs and metadata at one ISO/exposure per run.
+- Import selected media and share a diagnostic ZIP.
+- Check GitHub Releases for updates; verify digest, package, version and signer before installation.
+
+Device validation and CI build verification are pending. This preview does **not** yet fit noise models, automatically detect captures, associate imported media with test steps, or generate a BSG XML. See [acceptance test](docs/TESTING.md).
+
+## Build / release
+
+Use GitHub Actions > Android CI and release. Pushes to main/master and pull requests build debug APKs. To publish a signed preview, select Run workflow on the default branch and enable publish after adding these repository Actions secrets:
+
+- ANDROID_KEYSTORE_BASE64
+- ANDROID_KEYSTORE_PASSWORD
+- ANDROID_KEY_ALIAS
+- ANDROID_KEY_PASSWORD
+
+The workflow uses a temporary keystore, verifies APK signature and publishes v0.1.0-beta. Install the signed APK rather than a debug build if you want future release updates. Future versions require incrementing versionCode and versionName and updating the release tag in CI.
+
+Local build: install JDK 17, Android SDK 35 and Gradle 8.11.1, then run `gradle :app:assembleDebug`.
+
+No telemetry. Logs may still contain sensitive details; review them and selected media before sharing. Keep keys outside this repository. Disable wireless debugging after use.
+
+Third-party components: [libadb-android](https://github.com/MuntashirAkon/libadb-android), Conscrypt, Bouncy Castle, AndroidX and Kotlin. Upstream license obligations need review before broad redistribution.
