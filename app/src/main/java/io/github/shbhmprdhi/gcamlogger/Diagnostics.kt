@@ -72,6 +72,24 @@ object Diagnostics {
                     result.put("streams",streams(map))
                     result.put("highSpeed",JSONArray().apply { map?.highSpeedVideoSizes?.forEach { size -> put(JSONObject().put("size",size.toString()).put("fps",jsonValue(map.getHighSpeedVideoFpsRangesFor(size)))) } })
                     if (Build.VERSION.SDK_INT >= 31) result.put("maximumResolutionStreams",streams(ch.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP_MAXIMUM_RESOLUTION)))
+                    if (Build.VERSION.SDK_INT >= 36) {
+                        val requestKeys = ch.availableCaptureRequestKeys?.map { it.name }.orEmpty()
+                        val resultKeys = ch.availableCaptureResultKeys?.map { it.name }.orEmpty()
+                        val priority = runCatching { ch.get(CameraCharacteristics.CONTROL_AE_AVAILABLE_PRIORITY_MODES) }
+                        val cct = runCatching { ch.get(CameraCharacteristics.COLOR_CORRECTION_COLOR_TEMPERATURE_RANGE) }
+                        val api36 = JSONObject()
+                            .put("aePriorityModes",jsonValue(priority.getOrNull()))
+                            .put("colorTemperatureRange",jsonValue(cct.getOrNull()))
+                            .put("aePriorityRequestKey",requestKeys.contains("android.control.aePriorityMode"))
+                            .put("colorTemperatureRequestKey",requestKeys.contains("android.colorCorrection.colorTemperature"))
+                            .put("colorTintRequestKey",requestKeys.contains("android.colorCorrection.colorTint"))
+                            .put("nightModeIndicatorResultKey",resultKeys.contains("android.extension.nightModeIndicator"))
+                            .put("heicUltraHdrSizes",jsonValue(runCatching { map?.getOutputSizes(android.graphics.ImageFormat.HEIC_ULTRAHDR) }.getOrNull()))
+                            .put("evidence","Advertised metadata only; null or absent does not prove hardware incapability")
+                        priority.exceptionOrNull()?.let { api36.put("priorityQueryError",it.toString()) }
+                        cct.exceptionOrNull()?.let { api36.put("colorTemperatureQueryError",it.toString()) }
+                        result.put("android16",api36)
+                    }
                     result
                 }.getOrElse { JSONObject().put("error",it.toString()) })
             }
