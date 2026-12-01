@@ -88,6 +88,13 @@ class RecordingService : Service() {
         }
         return START_NOT_STICKY
     }
+    override fun onTimeout(startId:Int, fgsType:Int) {
+        state="Stopped: Android foreground service time limit"
+        runCatching { mark("system foreground-service timeout; partial data retained") }
+        job?.cancel()
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
     override fun onDestroy() { active=false; if(state=="Recording") state="Stopped"; job?.cancel(); stopForeground(STOP_FOREGROUND_REMOVE); super.onDestroy() }
     override fun onBind(intent:Intent?):IBinder? = null
 }
