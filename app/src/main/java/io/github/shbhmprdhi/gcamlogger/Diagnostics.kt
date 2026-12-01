@@ -50,7 +50,7 @@ object Diagnostics {
     fun scan(context: Context): File {
         val dir = session(context,"scan")
         val status = JSONObject()
-        val device = JSONObject().put("model",Build.MODEL).put("device",Build.DEVICE).put("board",Build.BOARD).put("android",Build.VERSION.RELEASE).put("sdk",Build.VERSION.SDK_INT).put("fingerprint",Build.FINGERPRINT)
+        val device = JSONObject().put("model",Build.MODEL).put("device",Build.DEVICE).put("board",Build.BOARD).put("android",Build.VERSION.RELEASE).put("sdk",Build.VERSION.SDK_INT).put("fingerprint",Build.FINGERPRINT).put("buildType",Build.TYPE).put("buildTags",Build.TAGS).put("accessMode",if(Adb.verified) "verified_adb_shell" else "standard_app")
         if (Build.VERSION.SDK_INT >= 31) device.put("soc",Build.SOC_MODEL)
         dir.resolve("device.json").writeText(device.toString(2))
         val sensors = context.getSystemService(SensorManager::class.java).getSensorList(android.hardware.Sensor.TYPE_ALL)
@@ -97,7 +97,7 @@ object Diagnostics {
         }.onFailure { status.put("camera2",it.toString()) }
         dir.resolve("camera2.json").writeText(cameras.toString(2))
         commands.forEach { (name,command) ->
-            if (!Adb.verified) status.put(name,"ADB not verified") else {
+            if (!Adb.verified) status.put(name,"Skipped: verified ADB shell required") else {
                 runCatching { Adb.shell(command) }.onSuccess {
                     dir.resolve(name+".txt").writeText(redact(it))
                     status.put(name,if(it.contains("Permission denied",true) || it.contains("OUTPUT LIMIT") || it.contains("TIMEOUT: PARTIAL OUTPUT")) "partial/restricted; inspect raw output" else "collected; inspect raw output")

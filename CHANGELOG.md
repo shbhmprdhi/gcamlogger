@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.1.3 — Local ADB and standard mode
+
+- Make the existing localhost-only ADB transport explicit; discover this phone's advertised pairing and connection ports using Android DNS-SD, with manual fallback.
+- Detect Wi-Fi association and offer Wi-Fi settings; no claim to bypass Android's Wireless debugging activation requirements.
+- Continue without ADB for Camera2 hardware scans, RAW samples, reports and updates; explicitly mark shell-only diagnostics skipped.
+- Report build type, build tags and diagnostic access level. Root is not required or enabled.
+
 ## 0.1.2 — Guided setup and UI polish
 
 - New logo, adaptive launcher icon and Material 3 dashboard.

@@ -130,6 +130,8 @@ class MainActivity : ComponentActivity() {
         var notify by remember { mutableStateOf(notifications()) }
         var battery by remember { mutableStateOf(unrestricted()) }
         var developer by remember { mutableStateOf(developerEnabled()) }
+        var limited by remember { mutableStateOf(prefs.getBoolean("limitedMode",false)) }
+        var wifi by remember { mutableStateOf(LocalAdbDiscovery.wifiAssociated(this)) }
         var paired by remember { mutableStateOf(prefs.getBoolean("paired",false)) }
         var wireless by remember { mutableStateOf(prefs.getBoolean("wirelessConfirmed",false)) }
         var batterySkipped by remember { mutableStateOf(prefs.getBoolean("batterySkipped",false)) }
@@ -159,7 +161,7 @@ class MainActivity : ComponentActivity() {
         LaunchedEffect(Unit){
             while(true){
                 camera=granted(Manifest.permission.CAMERA); notify=notifications(); battery=unrestricted()
-                developer=developerEnabled(); connected=Adb.verified
+                developer=developerEnabled(); connected=Adb.verified; wifi=LocalAdbDiscovery.wifiAssociated(this@MainActivity)
                 active=RecordingService.active; recordingState=RecordingService.state; recordingGuide=RecordingService.guideText
                 if(!busy&&!importing){reportFiles=sessions();archives=exports()}
                 delay(700)
@@ -167,9 +169,9 @@ class MainActivity : ComponentActivity() {
         }
         LaunchedEffect(importMessage){if(importMessage.isNotBlank())status=importMessage}
         val required=camera&&notify
-        val complete=required&&connected&&(battery||batterySkipped)
+        val complete=welcomed&&required&&(connected||limited)&&(battery||batterySkipped||limited)
         val working=busy||importing
-        val step=when { !welcomed->0; !required->1; !developer&&!paired&&!connected->2; !wireless&&!paired&&!connected->3; (!paired&&!connected)||showPair->4; !connected->5; !battery&&!batterySkipped->6; else->7 }
+        val step=when { !welcomed->0; !required->1; limited&&!showPair->7; !developer&&!paired&&!connected->2; !wireless&&!paired&&!connected->3; (!paired&&!connected)||showPair->4; !connected->5; !battery&&!batterySkipped->6; else->7 }
         val labels=listOf("Welcome","Permissions","Developer options","Wireless debugging","Pair device","Verify connection","Battery","Ready")
         fun work(task:suspend ()->Unit){
             if(working)return
@@ -183,10 +185,28 @@ class MainActivity : ComponentActivity() {
             if(!validPort(connectPort)){status="Enter a valid connection port (1–65535).";return}
             work {
                 withContext(Dispatchers.IO){Adb.connect(this@MainActivity,connectPort.toInt())}
-                connected=Adb.verified;paired=true;showPair=false;wireless=true
-                prefs.edit().putBoolean("paired",true).putBoolean("wirelessConfirmed",true).putString("connectPort",connectPort).apply()
+                connected=Adb.verified;paired=true;showPair=false;wireless=true;limited=false
+                prefs.edit().putBoolean("paired",true).putBoolean("wirelessConfirmed",true).putBoolean("limitedMode",false).putString("connectPort",connectPort).apply()
                 status="ADB shell verified (UID 2000)"
             }
+        }
+        fun discover(pairing:Boolean){
+            work {
+                val port=withContext(Dispatchers.IO){LocalAdbDiscovery.discover(this@MainActivity,if(pairing)LocalAdbDiscovery.PAIRING else LocalAdbDiscovery.CONNECT)}
+                if(port==null){status="No local ADB advertisement found. Enable Wireless debugging and enter the port manually.";return@work}
+                if(pairing){pairPort=port.toString();prefs.edit().putString("pairPort",pairPort).apply()}
+                else{connectPort=port.toString();prefs.edit().putString("connectPort",connectPort).apply()}
+                status="Found local "+(if(pairing)"pairing" else "connection")+" port: "+port
+            }
+        }
+        fun useStandard(){
+            limited=true;showPair=false;setupOpen=false;tab="Home"
+            prefs.edit().putBoolean("limitedMode",true).apply()
+            status="Standard mode: Camera2 and RAW available. HAL shell dumps and live logs require ADB."
+        }
+        fun setupAdb(){
+            limited=false;setupOpen=true;tab="Home"
+            prefs.edit().putBoolean("limitedMode",false).apply()
         }
         fun startRecording(guided:Boolean){
             if(!connected||!notify){status="Complete ADB and notification setup first";setupOpen=true;return}
@@ -242,7 +262,9 @@ class MainActivity : ComponentActivity() {
                                 Secondary("Open developer options"){settings(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)}
                                 Text("This step advances when developer options are detected. Menu names vary by ROM.",style=MaterialTheme.typography.bodySmall)
                             }
-                            3->Panel("Enable Wireless debugging","Open Developer options → Wireless debugging. Turn it on and accept the network prompt. Connect to a trusted Wi-Fi network if Android requires one."){
+                            3->Panel("Enable Wireless debugging","GCamLogger connects to this phone only, at 127.0.0.1. Android 16 normally requires an actual Wi-Fi association to start Wireless debugging."){
+                                StatusLine("Wi-Fi network connected",wifi)
+                                if(!wifi){Text("Wi-Fi being switched on is not enough. If you have only mobile data, use standard mode until Android can start its ADB daemon.",color=MaterialTheme.colorScheme.onSurfaceVariant);Secondary("Open Wi-Fi settings"){settings(Settings.ACTION_WIFI_SETTINGS)}}
                                 Action("Open developer options"){settings(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)}
                                 Secondary("Wireless debugging is enabled"){wireless=true;prefs.edit().putBoolean("wirelessConfirmed",true).apply()}
                             }
@@ -250,6 +272,7 @@ class MainActivity : ComponentActivity() {
                                 Text("In Developer options → Wireless debugging, tap Pair device with pairing code. Copy the six-digit code and the number after the colon in IP address & port.",style=MaterialTheme.typography.bodyMedium)
                                 PortExample("Pairing dialog","192.168.1.8:37145","37145","Example pairing code: 123456")
                                 Secondary("Where do I find this?"){help="pair"}
+                                Secondary("Find local pairing port",!working){discover(true)}
                                 Secondary("Open developer options"){settings(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)}
                                 OutlinedTextField(pairPort,{pairPort=it.filter(Char::isDigit).take(5);prefs.edit().putString("pairPort",pairPort).apply()},label={Text("Pairing port")},placeholder={Text("37145")},singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number),modifier=Modifier.fillMaxWidth(),isError=pairPort.isNotEmpty()&&!validPort(pairPort))
                                 OutlinedTextField(code,{code=it.filter(Char::isDigit).take(6)},label={Text("Six-digit pairing code")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.NumberPassword),visualTransformation=PasswordVisualTransformation(),singleLine=true,modifier=Modifier.fillMaxWidth())
@@ -263,6 +286,7 @@ class MainActivity : ComponentActivity() {
                             5->Panel("Connect and verify","Return to the main Wireless debugging screen (close the pairing dialog). Under IP address & Port, enter only the number after the colon. It is NOT the pairing port."){
                                 PortExample("Wireless debugging","192.168.1.8:39011","39011","Use the current port on your phone.")
                                 Secondary("Where do I find this?"){help="connect"}
+                                Secondary("Find local connection port",!working){discover(false)}
                                 Secondary("Open developer options"){settings(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)}
                                 OutlinedTextField(connectPort,{connectPort=it.filter(Char::isDigit).take(5);prefs.edit().putString("connectPort",connectPort).apply()},label={Text("Connection port")},singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Number),modifier=Modifier.fillMaxWidth(),isError=connectPort.isNotEmpty()&&!validPort(connectPort))
                                 Action("Connect & verify shell",!working&&validPort(connectPort)){connect()}
@@ -276,10 +300,11 @@ class MainActivity : ComponentActivity() {
                             }
                             else->Panel("You're ready","Your device is connected. Start with a full hardware scan."){
                                 Action("Open dashboard"){setupOpen=false;tab="Home"}
-                                Secondary("Test connection",!working&&!active){connect()}
+                                if(connected) Secondary("Test connection",!working&&!active){connect()} else Secondary("Set up ADB",!working&&!active){setupAdb()}
                                 Secondary("Reset ADB setup",!working&&!active){resetDialog=true}
                             }
                         }
+                        if(welcomed&&required&&!connected&&!limited) Secondary("Continue without ADB",!working){useStandard()}
                         Panel("Setup status"){
                             StatusLine("Camera",camera);StatusLine("Notifications",notify);StatusLine("Developer options",developer)
                             StatusLine("Pairing remembered",paired);StatusLine("ADB shell verified",connected)
@@ -292,19 +317,20 @@ class MainActivity : ComponentActivity() {
                         "Home"->{
                             Text("Your camera lab",style=MaterialTheme.typography.headlineMedium)
                             Text(Build.MODEL+" • "+Build.DEVICE+" • Android "+Build.VERSION.RELEASE,style=MaterialTheme.typography.bodyMedium)
-                            Panel(if(connected)"● ADB connected" else "ADB disconnected",if(active)recordingState else "Ready to collect evidence"){
-                                Secondary("Connection settings",!active){setupOpen=true}
+                            Panel(if(connected)"● ADB connected" else "Standard mode • No ADB",if(active)recordingState else if(connected)"Ready to collect evidence" else "Camera2 and RAW available; shell diagnostics unavailable"){
+                                Secondary(if(connected)"Connection settings" else "Set up Wireless ADB",!active){setupAdb()}
                                 if(active)Action("View recording"){tab="Session"}
                             }
-                            Panel("Hardware scan","Inventory lenses, sensor metadata, stream maps, vendor and HAL data."){
-                                Action("Start full scan",complete&&!working&&!active){work {
+                            Panel("Hardware scan",if(connected)"Inventory lenses, sensor metadata, stream maps, vendor and HAL data." else "Inventory lenses, sensor metadata and stream maps. Shell-only data is marked skipped."){
+                                Action(if(connected)"Start full scan" else "Start standard scan",complete&&!working&&!active){work {
                                     val dir=withContext(Dispatchers.IO){Diagnostics.scan(this@MainActivity)}
                                     reportFiles=sessions();status="Scan saved: "+dir.name;tab="Reports"
                                 }}
                             }
                             Panel("Live camera logging","Record camera service snapshots while using Mi Camera or GCam."){
-                                Action("Start recording",complete&&!working&&!active){startRecording(false)}
-                                Secondary("Guided camera tests",complete&&!working&&!active){startRecording(true)}
+                                Action("Start recording",connected&&notify&&!working&&!active){startRecording(false)}
+                                Secondary("Guided camera tests",connected&&notify&&!working&&!active){startRecording(true)}
+                                if(!connected)Text("Requires verified ADB shell access.",style=MaterialTheme.typography.bodySmall)
                             }
                             Panel("RAW sample lab","Collect three DNG frames at a chosen ISO and exposure."){
                                 Action("Open RAW lab",complete&&!working&&!active){tab="RAW lab"}
@@ -322,8 +348,8 @@ class MainActivity : ComponentActivity() {
                                 Action("Stop recording"){startService(Intent(this@MainActivity,RecordingService::class.java).setAction("stop"))}
                                 Text("Use the notification to mark steps while your camera is open. Captures are not automatically detected.",style=MaterialTheme.typography.bodySmall)
                             }else{
-                                Action("Start guided test",complete&&!working){startRecording(true)}
-                                Secondary("Start passive logging",complete&&!working){startRecording(false)}
+                                Action("Start guided test",connected&&notify&&!working){startRecording(true)}
+                                Secondary("Start passive logging",connected&&notify&&!working){startRecording(false)}
                                 Secondary("View saved sessions"){tab="Reports"}
                             }
                         }
@@ -402,8 +428,8 @@ class MainActivity : ComponentActivity() {
             resetDialog=false
             work {
                 withContext(Dispatchers.IO){Adb.disconnect()}
-                connected=false;paired=false;wireless=false;pairPort="";connectPort="";code="";showPair=false;setupOpen=true;tab="Home"
-                prefs.edit().remove("paired").remove("wirelessConfirmed").remove("pairPort").remove("connectPort").apply()
+                connected=false;paired=false;wireless=false;limited=false;pairPort="";connectPort="";code="";showPair=false;setupOpen=true;tab="Home"
+                prefs.edit().remove("limitedMode").remove("paired").remove("wirelessConfirmed").remove("pairPort").remove("connectPort").apply()
                 status="ADB setup reset"
             }
         }){Text("Reset")}},dismissButton={TextButton(onClick={resetDialog=false}){Text("Cancel")}})

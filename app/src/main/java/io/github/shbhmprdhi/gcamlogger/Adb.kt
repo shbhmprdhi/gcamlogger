@@ -49,14 +49,14 @@ object Adb {
     fun pair(context: Context, port: Int, code: String): Boolean {
         require(port in 1..65535 && code.matches(Regex("[0-9]{6}")))
         init(context)
-        return manager.pair("127.0.0.1", port, code)
+        return manager.pair(LocalAdbDiscovery.LOOPBACK, port, code)
     }
     fun connect(context: Context, port: Int): String {
         require(port in 1..65535)
         init(context)
         verified = false
         runCatching { manager.disconnect() }
-        check(manager.connect("127.0.0.1", port)) { "ADB connection failed; check the connection port" }
+        check(manager.connect(LocalAdbDiscovery.LOOPBACK, port)) { "ADB connection failed; check the connection port" }
         val result = shell("id")
         check(result.contains("uid=2000(shell)")) { "Shell verification failed: " + result.take(200) }
         verified = true

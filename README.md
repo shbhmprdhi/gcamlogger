@@ -2,11 +2,11 @@
 
 Rootless, phone-only camera diagnostics and GCam tuning evidence collection. First target: Xiaomi 11 Lite NE 5G (lisa).
 
-## 0.1.2 preview
+## 0.1.3 preview
 
 Kotlin 2.1.20, Jetpack Compose Material 3, Android Gradle Plugin 8.9.2, Gradle 8.11.1, JDK 17, Android 11+ (target API 36). Embedded libadb-android 3.1.1 using localhost Wireless debugging.
 
-- Guided setup walks through permissions, developer options, Wireless debugging, pairing, connection and optional battery optimization. Pairing and connection ports are separate.
+- Guided setup supports optional ADB: localhost-only pairing and connection, local DNS-SD port discovery with manual fallback, Wi-Fi association guidance, and a standard mode for Camera2/RAW without shell access. Android must start Wireless debugging itself.
 - Scan Camera2 characteristics, stream maps and selected shell/HAL diagnostics. On Android 16, report advertised hybrid AE modes, CCT range and request keys, night scene indicator and HEIC Ultra HDR output sizes.
 - Record camera service snapshots and filtered recent logcat; optional camera tag monitor if the ROM supports it.
 - Guided manual test progression in a foreground-service notification.
