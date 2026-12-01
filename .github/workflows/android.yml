@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
     inputs:
       publish:
-        description: Publish signed 0.1.0 preview to GitHub Releases
+        description: Publish signed 0.1.1 preview to GitHub Releases
         type: boolean
         default: false
 permissions:
@@ -20,6 +20,8 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - name: Install Android 16 SDK
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
@@ -41,6 +43,8 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
+      - name: Install Android 16 SDK
+        run: sdkmanager "platforms;android-36" "build-tools;36.0.0"
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
@@ -64,7 +68,7 @@ jobs:
           gradle --no-daemon :app:assembleRelease
           mkdir -p release
           cp app/build/outputs/apk/release/app-release.apk release/GCamLogger.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs release/GCamLogger.apk
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs release/GCamLogger.apk
           (cd release && sha256sum GCamLogger.apk > SHA256SUMS.txt)
       - uses: actions/upload-artifact@v4
         with:
@@ -73,4 +77,4 @@ jobs:
       - name: Publish preview
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create v0.1.0-beta release/GCamLogger.apk release/SHA256SUMS.txt --prerelease --title "GCamLogger 0.1.0 preview" --notes-file CHANGELOG.md --target "$GITHUB_SHA"
+        run: gh release create v0.1.1-beta release/GCamLogger.apk release/SHA256SUMS.txt --prerelease --title "GCamLogger 0.1.1 preview" --notes-file CHANGELOG.md --target "$GITHUB_SHA"
