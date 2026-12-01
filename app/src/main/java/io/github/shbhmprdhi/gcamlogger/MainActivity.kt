@@ -14,6 +14,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
@@ -50,9 +51,9 @@ class MainActivity : ComponentActivity() {
         startActivity(Intent.createChooser(Intent(Intent.ACTION_SEND).setType("application/zip").putExtra(Intent.EXTRA_STREAM,uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION),"Share diagnostic report"))
     }
     @Composable private fun Screen() {
-        var pairPort by remember { mutableStateOf("") }
+        var pairPort by rememberSaveable { mutableStateOf("") }
         var code by remember { mutableStateOf("") }
-        var connectPort by remember { mutableStateOf("") }
+        var connectPort by rememberSaveable { mutableStateOf("") }
         var status by remember { mutableStateOf("Pair with your own device to begin") }
         var busy by remember { mutableStateOf(false) }
         var active by remember { mutableStateOf(RecordingService.active) }
@@ -69,7 +70,7 @@ class MainActivity : ComponentActivity() {
             if(busy) return
             busy=true
             scope.launch {
-                try { task() } catch(e:Exception) { status=e.message ?: e.toString() } finally { busy=false }
+                try { task() } catch(e:CancellationException) { throw e } catch(e:Exception) { status=e.message ?: e.toString() } finally { busy=false }
             }
         }
         fun startRecording(guided:Boolean) {
@@ -90,7 +91,7 @@ class MainActivity : ComponentActivity() {
                     Text("Allow notifications and camera access. Enable developer options and Wireless debugging. Use split screen to keep the pairing dialog open; enter its pairing port and six-digit code. Then enter the separate Wireless debugging connection port. Only localhost is used.")
                     OutlinedButton(onClick={requestPermissions()}) { Text("Permissions") }
                     OutlinedButton(onClick={runCatching { startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)) }.onFailure { status="Open Developer options manually" }}) { Text("Developer options") }
-                    OutlinedButton(onClick={ startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }) { Text("Battery restrictions") }
+                    OutlinedButton(onClick={ runCatching { startActivity(Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)) }.onFailure { status="Open battery settings manually" } }) { Text("Battery restrictions") }
                     OutlinedTextField(pairPort,{pairPort=it},label={Text("Pairing port")},singleLine=true)
                     OutlinedTextField(code,{code=it},label={Text("Six-digit pairing code")},singleLine=true)
                     Button(enabled=!busy&&!active,onClick={work {

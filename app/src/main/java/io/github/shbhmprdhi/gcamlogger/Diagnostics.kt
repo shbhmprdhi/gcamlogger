@@ -70,7 +70,7 @@ object Diagnostics {
                         .put("resultKeys",JSONArray(ch.availableCaptureResultKeys?.map { it.name } ?: emptyList<String>()))
                     val map = ch.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP)
                     result.put("streams",streams(map))
-                    result.put("highSpeed",JSONArray().apply { map?.highSpeedVideoSizes?.forEach { size -> put(JSONObject().put("size",size.toString()).put("fps",jsonValue(map.getHighSpeedVideoFpsRangesFor(size)))) } })
+                    result.put("highSpeed",JSONArray().apply { map?.let { m -> runCatching { m.highSpeedVideoSizes.forEach { size -> put(JSONObject().put("size",size.toString()).put("fps",jsonValue(m.getHighSpeedVideoFpsRangesFor(size)))) } } } })
                     if (Build.VERSION.SDK_INT >= 31) result.put("maximumResolutionStreams",streams(ch.get(CameraCharacteristics.SCALER_STREAM_CONFIGURATION_MAP_MAXIMUM_RESOLUTION)))
                     if (Build.VERSION.SDK_INT >= 36) {
                         val requestKeys = ch.availableCaptureRequestKeys?.map { it.name }.orEmpty()
@@ -100,7 +100,7 @@ object Diagnostics {
             if (!Adb.verified) status.put(name,"ADB not verified") else {
                 runCatching { Adb.shell(command) }.onSuccess {
                     dir.resolve(name+".txt").writeText(redact(it))
-                    status.put(name,if(it.contains("Permission denied",true) || it.contains("OUTPUT LIMIT")) "partial/restricted; inspect raw output" else "collected; inspect raw output")
+                    status.put(name,if(it.contains("Permission denied",true) || it.contains("OUTPUT LIMIT") || it.contains("TIMEOUT: PARTIAL OUTPUT")) "partial/restricted; inspect raw output" else "collected; inspect raw output")
                 }.onFailure { status.put(name,it.toString()) }
             }
         }

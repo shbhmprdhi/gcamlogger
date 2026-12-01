@@ -55,7 +55,8 @@ object Adb {
         require(port in 1..65535)
         init(context)
         verified = false
-        manager.connect("127.0.0.1", port)
+        runCatching { manager.disconnect() }
+        check(manager.connect("127.0.0.1", port)) { "ADB connection failed; check the connection port" }
         val result = shell("id")
         check(result.contains("uid=2000(shell)")) { "Shell verification failed: " + result.take(200) }
         verified = true
@@ -63,8 +64,9 @@ object Adb {
     }
     fun shell(command: String, maxBytes: Int = 2_000_000, seconds: Long = 20): String {
         check(::manager.isInitialized) { "Pair and connect first" }
-        val stream = manager.openStream("shell:" + command)
-        val timeout = timers.schedule({ runCatching { stream.close() } }, seconds, TimeUnit.SECONDS)
+        val stream = try { manager.openStream("shell:" + command) } catch (e: Exception) { verified = false; throw e }
+        val timedOut = java.util.concurrent.atomic.AtomicBoolean(false)
+        val timeout = timers.schedule({ timedOut.set(true); runCatching { stream.close() } }, seconds, TimeUnit.SECONDS)
         try {
             val out = java.io.ByteArrayOutputStream()
             val buf = ByteArray(8192)
@@ -74,7 +76,7 @@ object Adb {
                 if (n < 0) break
                 if (n > 0) out.write(buf, 0, n)
             }
-            return out.toString("UTF-8") + if (out.size() >= maxBytes) "\n[OUTPUT LIMIT]" else ""
+            return out.toString("UTF-8") + when { timedOut.get() -> "\n[TIMEOUT: PARTIAL OUTPUT]"; out.size() >= maxBytes -> "\n[OUTPUT LIMIT]"; else -> "" }
         } finally { timeout.cancel(false); runCatching { stream.close() } }
     }
 }
