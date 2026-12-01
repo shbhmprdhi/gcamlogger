@@ -26,7 +26,7 @@ object TestPlan {
     )
 }
 class RecordingService : Service() {
-    companion object { @Volatile var active = false; @Volatile var state = "Idle" }
+    companion object { @Volatile var active = false; @Volatile var state = "Idle"; @Volatile var guideText = "" }
     private val scope = CoroutineScope(SupervisorJob()+Dispatchers.IO)
     private var job: Job? = null
     private var folder: File? = null
@@ -39,6 +39,7 @@ class RecordingService : Service() {
         val open = PendingIntent.getActivity(this,1,Intent(this,MainActivity::class.java),PendingIntent.FLAG_IMMUTABLE)
         fun action(s:String,n:Int) = PendingIntent.getService(this,n,Intent(this,RecordingService::class.java).setAction(s),PendingIntent.FLAG_IMMUTABLE)
         val guide = if(guided) TestPlan.steps.getOrNull(step) ?: "Checklist complete — stop recording" else "Use Mi Camera or GCam; mark each mode change"
+        guideText=guide
         return NotificationCompat.Builder(this,"capture").setSmallIcon(android.R.drawable.ic_menu_camera)
             .setContentTitle("GCamLogger • recording").setContentText(guide)
             .setStyle(NotificationCompat.BigTextStyle().bigText(guide)).setContentIntent(open).setOngoing(true)
@@ -95,6 +96,6 @@ class RecordingService : Service() {
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
     }
-    override fun onDestroy() { active=false; if(state=="Recording") state="Stopped"; job?.cancel(); stopForeground(STOP_FOREGROUND_REMOVE); super.onDestroy() }
+    override fun onDestroy() { active=false; guideText=""; if(state=="Recording") state="Stopped"; job?.cancel(); stopForeground(STOP_FOREGROUND_REMOVE); super.onDestroy() }
     override fun onBind(intent:Intent?):IBinder? = null
 }

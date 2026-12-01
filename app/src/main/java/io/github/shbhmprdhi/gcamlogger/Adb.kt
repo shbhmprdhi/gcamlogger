@@ -62,6 +62,7 @@ object Adb {
         verified = true
         return result
     }
+    fun disconnect() { verified = false; if (::manager.isInitialized) runCatching { manager.disconnect() } }
     fun shell(command: String, maxBytes: Int = 2_000_000, seconds: Long = 20): String {
         check(::manager.isInitialized) { "Pair and connect first" }
         val stream = try { manager.openStream("shell:" + command) } catch (e: Exception) { verified = false; throw e }

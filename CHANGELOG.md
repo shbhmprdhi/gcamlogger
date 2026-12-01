@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.1.2 — Guided setup and UI polish
+
+- New logo, adaptive launcher icon and Material 3 dashboard.
+- Progressive setup with permission detection, developer options, separate pairing/connection instructions, numeric inputs, saved ports and pairing progress, battery checks and reset.
+- Separate home, recording, RAW, reports and updates screens; beta channel remembered by default.
+- Local session history, cached ZIP sharing and Android document picker for saving reports.
+- Connection status, copyable feedback and notification test controls. Device testing remains required.
+
 ## 0.1.1 — Android 16 adaptation
 
 - Compile and target API 36, retaining Android 11 minimum.
