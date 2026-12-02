@@ -5,9 +5,12 @@ import org.junit.Test
 
 class DiagnosticTest {
     @Test fun planCoversKeyModes() {
-        assertTrue(TestPlan.steps.any { it.contains("64 MP") })
-        assertTrue(TestPlan.steps.any { it.contains("Slow motion") })
-        assertTrue(TestPlan.steps.any { it.contains("RAW") })
+        assertTrue(TestPlan.stock.any { it.contains("64 MP") })
+        assertTrue(TestPlan.stock.any { it.contains("Slow motion") })
+        assertTrue(TestPlan.stock.any { it.contains("RAW") })
+        assertTrue(TestPlan.bsg.any { it.contains("32772") })
+        assertTrue(TestPlan.bsg.any { it.contains("EIS off") })
+        assertTrue(TestPlan.bsg.any { it.contains("EIS on") })
     }
     @Test fun redactionRetainsCameraEvents() {
         val sample = "camera 0 opened\nserialno=123456\nlatitude=1.2\nISO 100"

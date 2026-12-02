@@ -34,7 +34,7 @@ class MainActivity:ComponentActivity(){
     private var externalStatus by mutableStateOf("")
     private var pending:File?=null
     private var importLabel="unlabeled"
-    private var wizardImport=false
+    private var wizardImport=""
     private val permissions=registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()){}
     private val save=registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")){uri->
         val source=pending;pending=null
@@ -58,8 +58,8 @@ class MainActivity:ComponentActivity(){
                     val video=VideoEvidence.analyze(dest)
                     if(video.optString("status")!="not_video")folder.resolve("media-"+i+"-analysis.json").writeText(video.toString())
                 }.onFailure{folder.resolve("errors.txt").appendText(it.toString()+"\n")}}
-                if(wizardImport)Calibration.record(this@MainActivity,"media",if(count==uris.size)"user_confirmed" else "partial",folder.name,"Imported $count files; completeness not verified")
-                wizardImport=false
+                if(wizardImport.isNotBlank())Calibration.record(this@MainActivity,wizardImport,if(count==uris.size)"user_confirmed" else "partial",folder.name,"Imported $count files; correct mode and completeness user-confirmed, not automatically verified")
+                wizardImport=""
                 "Imported "+count+" of "+uris.size+" files"
             }.getOrElse{"Import failed: "+it.message}
             withContext(Dispatchers.Main){externalStatus=msg;externalBusy=false}
@@ -225,9 +225,9 @@ class MainActivity:ComponentActivity(){
                                 }
                                 "external"->Action("Start notification-guided test",connected&&notify&&!working&&!active){recording(true,if(current.id=="bsg")"bsg" else "stock",current.id)}
                                 "media"->{
-                                    OutlinedTextField(mediaLabel,{mediaLabel=it},label={Text("Test label (lens, mode, EIS on/off)")},modifier=Modifier.fillMaxWidth())
-                                    Action("Import labeled original files",mediaLabel.isNotBlank()&&!working&&!active){importLabel=mediaLabel;wizardImport=true;media.launch(arrayOf("image/*","video/*","application/xml","text/xml","application/octet-stream"))}
-                                    Text("Import in labeled batches. MP4 track timing and payload bitrate are measured automatically. Check that all intended clips and XML files are included.")
+                                    OutlinedTextField(mediaLabel,{mediaLabel=it},label={Text("Lens / mode details")},modifier=Modifier.fillMaxWidth())
+                                    Action("Import labeled original files",mediaLabel.isNotBlank()&&!working&&!active){importLabel=current.id+" · "+mediaLabel;wizardImport=current.id;media.launch(arrayOf("image/*","video/*","application/xml","text/xml","application/octet-stream"))}
+                                    Text("Import the originals for this specific checklist item. MP4 timing and payload bitrate are measured automatically. A successful import records user confirmation, not automatic mode verification.")
                                 }
                             }
                             Secondary("Skip this step",!working&&!active){Calibration.record(this@MainActivity,current.id,"skipped",detail="User explicitly skipped");progress=Calibration.statuses(this@MainActivity);taskId=""}
@@ -298,7 +298,7 @@ class MainActivity:ComponentActivity(){
                         Panel("One JSON file","Includes all local sessions, structured Camera2 values, runtime feed results, RAW metadata, shell logs and original media encoded as base64. Can be large. Review before sharing: media and system logs may contain private information."){
                             Action("Save single JSON",!working&&!active){export(true)}
                             Secondary("Share single JSON",!working&&!active){export(false)}
-                            Secondary("Import original photos / videos / XML",!working&&!active){wizardImport=false;importLabel="manual import";media.launch(arrayOf("image/*","video/*","application/xml","text/xml","application/octet-stream"))}
+                            Secondary("Import original photos / videos / XML",!working&&!active){wizardImport="";importLabel="manual import";media.launch(arrayOf("image/*","video/*","application/xml","text/xml","application/octet-stream"))}
                             Text("Saved sessions: "+(File(filesDir,"sessions").listFiles()?.count{it.isDirectory}?:0))
                         }
                         Panel("App updates"){

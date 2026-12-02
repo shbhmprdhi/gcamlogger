@@ -34,7 +34,12 @@ object Calibration {
         }
         list.add(Task("stock","Stock camera comparison","Run notification-guided Mi Camera tests; unsupported modes must be skipped.","external"))
         list.add(Task("bsg","BSG GCam comparison","Run notification-guided BSG tests. Include 1080p60 session 32772 if supported.","external"))
-        list.add(Task("media","Original media","Import original MP4 clips, stock/GCam matching photos and exported BSG XML. Label the test and stabilization setting before import.","media"))
+        for(app in listOf("stock","bsg")){
+            for(mode in listOf("1080p30","1080p60","4K30","slow-motion","EIS-off","EIS-on","matching-photos")){
+                list.add(Task("media-$app-$mode","Import $app · $mode","Select original files from the matching guided test, not screenshots or transcoded copies. Skip explicitly if unavailable.","media"))
+            }
+        }
+        list.add(Task("media-bsg-xml","Import BSG XML","Export the exact BSG configuration and select the XML file.","media"))
         return list
     }
     private fun folder(context:Context)=File(context.filesDir,"sessions/calibration-wizard").apply{mkdirs()}
