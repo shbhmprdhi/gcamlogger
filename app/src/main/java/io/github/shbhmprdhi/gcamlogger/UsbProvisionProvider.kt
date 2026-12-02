@@ -19,7 +19,7 @@ class UsbProvisionProvider : ContentProvider() {
         val caller=Binder.getCallingUid()
         if(caller!=2000 && caller!=0) throw SecurityException("Only the authorized ADB shell can provision USB")
         require(method=="provision"){"Unsupported method"}
-        if(RecordingService.active) return Bundle().apply{putString("status","recording_active")}
+        if(RecordingService.active||RecordingService.nativeTask) return Bundle().apply{putString("status","recording_active")}
         if(arg==null||!arg.matches(Regex("[A-Za-z0-9_-]{32,80}"))) return Bundle().apply{putString("status","invalid_credential")}
         val identity=Binder.clearCallingIdentity()
         return try {

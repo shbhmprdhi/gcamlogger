@@ -48,6 +48,12 @@ object CalibrationRun {
         val pending=JSONArray()
         val skipped=JSONArray()
         val warnings=JSONArray()
+        val segments=File(context.filesDir,"sessions").listFiles()?.filter{it.name.startsWith("continuous-log-")&&belongs(context,it)}.orEmpty()
+        if(segments.isEmpty())warnings.put("No continuous logging segments found")
+        for(segment in segments){
+            val info=runCatching{JSONObject(segment.resolve("segment-status.json").readText())}.getOrNull()
+            if(info==null||!info.optBoolean("finalDrainSucceeded")||info.optString("reason")=="interrupted")warnings.put("Incomplete log segment: "+segment.name)
+        }
         for(task in planned(context)){
             val entry=latest.optJSONObject(task.id)
             val state=entry?.optString("status")?:"pending"
@@ -64,7 +70,8 @@ object CalibrationRun {
                 if(latest.getJSONObject(key).optString("status")=="skipped")skipped.put(key)
             }
         }
-        val obj=JSONObject().put("runId",id(context)).put("checkedEpochMs",System.currentTimeMillis()).put("state",state(context)).put("plannedTasks",rows).put("outstanding",pending).put("skipped",skipped).put("warnings",warnings).put("analysisSession",analysisSession).put("status",if(pending.length()==0&&skipped.length()==0&&warnings.length()==0)"checklist_resolved" else "incomplete_or_skipped").put("limitations","Checklist completion is not proof of valid calibration. Inspect log gaps, RAW clipping, fits and external media manually.")
+        val previousAnalysis=runCatching{JSONObject(dir.resolve("completeness.json").readText()).optString("analysisSession")}.getOrDefault("")
+        val obj=JSONObject().put("runId",id(context)).put("checkedEpochMs",System.currentTimeMillis()).put("state",state(context)).put("plannedTasks",rows).put("outstanding",pending).put("skipped",skipped).put("warnings",warnings).put("analysisSession",analysisSession.ifBlank{previousAnalysis}).put("status",if(pending.length()==0&&skipped.length()==0&&warnings.length()==0)"checklist_resolved" else "incomplete_or_skipped").put("limitations","Checklist completion is not proof of valid calibration. Inspect log gaps, RAW clipping, fits and external media manually.")
         dir.resolve("completeness.json").writeText(obj.toString(2))
         return obj
     }

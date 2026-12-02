@@ -47,6 +47,7 @@ object Calibration {
         val f=folder(context).resolve("progress.json")
         val obj=runCatching{JSONObject(f.readText())}.getOrDefault(JSONObject())
         val history=obj.optJSONArray("history")?:JSONArray()
+        CalibrationRun.event(context,"task-"+status,id+" "+evidence)
         val row=JSONObject().put("task",id).put("status",status).put("evidenceSession",evidence).put("detail",detail).put("epochMs",System.currentTimeMillis())
         history.put(row);obj.put("history",history)
         val latest=obj.optJSONObject("latest")?:JSONObject();latest.put(id,row);obj.put("latest",latest)

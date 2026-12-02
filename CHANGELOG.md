@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.3 — Comprehensive calibration runs
+
+- Start one continuous USB log service across validation, RAW, external camera tests and media collection; external notification guide reuses the same service.
+- Run-specific persistent task plan, evidence links, progress and substeps, pause/resume with log segments, retry and final missing-evidence review.
+- Finish calculates preliminary calibration and opens Report. Export current run or all historical sessions separately. Previous data remains on disk.
+- Log interruptions and limits are explicit; USB reconnect, foreground service time limits and physical target changes require user action.
+
 ## 0.2.2 — One-click USB activation
 
 - Remove manual token entry. The laptop generates an in-memory credential, provisions it over authenticated USB ADB through a permission- and UID-restricted provider, verifies shell access, and opens the app.
