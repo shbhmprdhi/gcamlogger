@@ -16,7 +16,8 @@ import java.util.concurrent.TimeUnit
 object RawLab {
     @SuppressLint("MissingPermission")
     @Suppress("DEPRECATION")
-    fun capture(context:Context,id:String,iso:Int,exposureMs:Double):File {
+    fun capture(context:Context,id:String,iso:Int,exposureMs:Double,frameCount:Int=3,retainDng:Boolean=true,taskId:String="manual"):File {
+        require(frameCount in 2..5)
         require(!RecordingService.active) {"Stop passive recording first"}
         require(exposureMs.isFinite() && exposureMs>0)
         val cm=context.getSystemService(CameraManager::class.java)
@@ -67,7 +68,8 @@ object RawLab {
                 set(CaptureRequest.SENSOR_EXPOSURE_TIME,ns)
                 set(CaptureRequest.CONTROL_AF_MODE,CaptureRequest.CONTROL_AF_MODE_OFF)
             }.build()
-            for(i in 0..2){
+            var previous:RawStatistics.Sample?=null
+            for(i in 0 until frameCount){
                 captureSession.capture(request,object:CameraCaptureSession.CaptureCallback(){
                     override fun onCaptureCompleted(s:CameraCaptureSession,r:CaptureRequest,result:TotalCaptureResult){results.offer(result)}
                     override fun onCaptureFailed(s:CameraCaptureSession,r:CaptureRequest,f:CaptureFailure){results.offer("Capture failed: "+f.reason)}
@@ -78,8 +80,11 @@ object RawLab {
                 image.use {
                     require(metadata.get(CaptureResult.SENSOR_TIMESTAMP)==image.timestamp) {"RAW/result timestamp mismatch"}
                     val prefix="frame-"+i
-                    DngCreator(ch,metadata).use { creator -> dir.resolve(prefix+".dng").outputStream().use { out -> creator.writeImage(out,image) } }
-                    val obj=JSONObject().put("cameraId",id).put("requestedIso",iso).put("requestedExposureNs",ns)
+                    if(retainDng) DngCreator(ch,metadata).use { creator -> dir.resolve(prefix+".dng").outputStream().use { out -> creator.writeImage(out,image) } }
+                    val sample=RawStatistics.sample(image,ch,metadata)
+                    val stats=RawStatistics.summarize(sample,previous)
+                    previous=sample
+                    val obj=JSONObject().put("cameraId",id).put("requestedIso",iso).put("requestedExposureNs",ns).put("taskId",taskId).put("rawStatistics",stats).put("dngRetained",retainDng)
                     metadata.keys.forEach { key ->
                         val v=runCatching { metadata.get(key) }.getOrNull()
                         if(!key.name.contains("gps",true)) obj.put(key.name,MetadataJson.value(v))
@@ -87,7 +92,7 @@ object RawLab {
                     dir.resolve(prefix+".json").writeText(obj.toString(2))
                 }
             }
-            dir.resolve("START_HERE.md").writeText("# Manual RAW sample set\nThree requested identical exposures, actual capture metadata included. Use uniform lighting, dark frames and several exposure/ISO settings for calibration. This is acquisition only, not a validated noise model.")
+            dir.resolve("START_HERE.md").writeText("# Manual RAW sample set\nRequested identical exposures, actual capture metadata included. Use uniform lighting, dark frames and several exposure/ISO settings for calibration. Statistics are sampled and are not a validated noise model.")
             return dir
         } catch(e:Exception){dir.resolve("error.txt").writeText(e.toString());throw e}
         finally{
