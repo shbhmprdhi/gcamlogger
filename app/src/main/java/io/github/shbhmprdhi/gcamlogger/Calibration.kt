@@ -14,7 +14,7 @@ object Calibration {
         val list=mutableListOf(Task("validation","1 · USB validation","Connect USB, keep other camera apps closed. Scan hardware and probe every public Camera2 ID while collecting shell logs.","validation"))
         val raw=runCatching{cm.cameraIdList.mapNotNull{id->runCatching{
             val c=cm.getCameraCharacteristics(id)
-            val caps=c.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES).orEmpty()
+            val caps=(c.get(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES) ?: intArrayOf())
             val range=c.get(CameraCharacteristics.SENSOR_INFO_SENSITIVITY_RANGE)
             if(range==null||!caps.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_RAW)||!caps.contains(CameraCharacteristics.REQUEST_AVAILABLE_CAPABILITIES_MANUAL_SENSOR))null
             else Triple(id,range.lower,range.upper)

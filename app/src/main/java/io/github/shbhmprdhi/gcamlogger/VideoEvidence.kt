@@ -28,7 +28,7 @@ object VideoEvidence {
             val deltas=pts.zipWithNext{a,b->b-a}
             val positive=deltas.filter{it>0}.sorted()
             val duration=if(pts.size>1)pts.last()-pts.first() else 0L
-            out.put("sampleCount",pts.size).put("timestampLimit",250000).put("sampleBytes",bytes).put("repeatedPts",deltas.count{it==0})
+            out.put("sampleCount",pts.size).put("timestampLimit",250000).put("sampleBytes",bytes).put("repeatedPts",deltas.count{it==0L})
             if(duration>0){out.put("observedSampleFps",(pts.size-1)*1e6/duration);out.put("estimatedVideoPayloadBitrate",bytes*8e6/duration)}
             if(positive.isNotEmpty()){
                 val median=positive[positive.size/2]
