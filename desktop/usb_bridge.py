@@ -1,6 +1,8 @@
 #!/usr/bin/env python3
 """USB-only GCamLogger bridge. Python 3 standard library; no root or wireless ADB."""
 import argparse
+import os
+import sys
 import hmac
 import json
 import re
@@ -29,11 +31,28 @@ MAX = 2_000_000
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    local_adb = Path(__file__).resolve().parent / ("adb.exe" if __import__("os").name=="nt" else "adb")
-    parser.add_argument("--adb", default=str(local_adb) if local_adb.is_file() else (shutil.which("adb") or "adb"))
+    base = Path(__file__).resolve().parent
+    exe = "adb.exe" if os.name == "nt" else "adb"
+    candidates = [base / exe, base / "platform-tools" / exe,
+                  base.parent / exe, base.parent / "platform-tools" / exe]
+    for name in ("ANDROID_HOME", "ANDROID_SDK_ROOT"):
+        if os.environ.get(name):
+            candidates.append(Path(os.environ[name]) / "platform-tools" / exe)
+    local_adb = next((str(p) for p in candidates if p.is_file()), None)
+    parser.add_argument("--adb", default=local_adb or shutil.which("adb") or "adb")
     parser.add_argument("--serial", help="USB device serial (required if multiple)")
     args = parser.parse_args()
-    listing = subprocess.run([args.adb, "devices", "-l"], capture_output=True, text=True, check=True).stdout
+    print("GCamLogger USB bridge 0.2.5", flush=True)
+    print("[1/5] Checking Python and ADB:", sys.version.split()[0], args.adb, flush=True)
+    try:
+        version = subprocess.run([args.adb, "version"], capture_output=True, text=True, timeout=10, check=True)
+        print(version.stdout.strip(), flush=True)
+        listing = subprocess.run([args.adb, "devices", "-l"], capture_output=True, text=True, timeout=20, check=True).stdout
+    except FileNotFoundError:
+        raise SystemExit("ADB not found. Put official platform-tools beside this folder, on PATH, or pass --adb with the full executable path.")
+    except (subprocess.SubprocessError, OSError) as e:
+        raise SystemExit("ADB startup failed: "+str(e))
+    print("[2/5] Checking authorized USB device...", flush=True)
     devices = [line.split()[0] for line in listing.splitlines()[1:] if len(line.split()) >= 2 and line.split()[1] == "device" and not (":" in line.split()[0] or line.split()[0].startswith("emulator-"))]
     if args.serial:
         if args.serial not in devices: raise SystemExit("Selected device is not an authorized USB device.")
@@ -46,6 +65,7 @@ def main():
     identity = run(["shell", "id"]).stdout.decode("utf-8", "replace")
     if "uid=2000(shell)" not in identity and "uid=0(root)" not in identity:
         raise SystemExit("ADB shell identity could not be verified.")
+    print("ADB shell identity verified:", identity.strip(), flush=True)
     token = secrets.token_urlsafe(24)
     lock = threading.Lock()
     log_lock = threading.Lock()
@@ -119,8 +139,9 @@ def main():
             except Exception as e: self.reply(503,{"error":str(e)})
     server=ThreadingHTTPServer(("127.0.0.1",0),Handler)
     port=server.server_address[1]
+    print("[3/5] Establishing USB reverse tunnel...", flush=True)
     reverse=run(["reverse","tcp:38491","tcp:"+str(port)])
-    if reverse.returncode: server.server_close();raise SystemExit(reverse.stderr.decode("utf-8","replace"))
+    if reverse.returncode: server.server_close();raise SystemExit("ADB reverse failed: "+reverse.stderr.decode("utf-8","replace"))
     # Start accepting requests before the phone verifies its credential.
     worker = threading.Thread(target=server.serve_forever, daemon=True)
     worker.start()
@@ -128,6 +149,10 @@ def main():
         current = run(["shell", "am get-current-user"], 10).stdout.decode("utf-8", "replace").strip()
         if not current.isdecimal(): raise SystemExit("Cannot identify the current Android user.")
         package = "io.github.shbhmprdhi.gcamlogger"
+        installed = run(["shell", "pm", "path", "--user", current, package], 10)
+        if installed.returncode or b"package:" not in installed.stdout:
+            raise SystemExit("GCamLogger is not installed for the current Android user "+current+". Install the matching APK first.")
+        print("[4/5] Provisioning GCamLogger for Android user "+current+"...", flush=True)
         # Secret goes over ADB stdin, not host argv, terminal output, or an Activity intent.
         # The provider requires android.permission.DUMP and verifies the Binder caller UID.
         command = ('IFS= read -r TOKEN; content call --user '+current+
@@ -135,10 +160,13 @@ def main():
         print("Activating GCamLogger automatically...", flush=True)
         provision = run(["shell", "-T", command], 30, (token+"\n").encode("ascii"))
         reply = provision.stdout.decode("utf-8", "replace")
+        details = (provision.stdout + provision.stderr).decode("utf-8", "replace").replace(token, "[REDACTED]").strip()
         if provision.returncode or not re.search(r"\bstatus=connected(?:[},\s]|$)", reply):
             if "status=recording_active" in reply:
                 raise SystemExit("Stop the active GCamLogger recording and run the launcher again.")
-            raise SystemExit("Automatic activation failed. Install GCamLogger v0.2.2 or newer, unlock the phone and retry. No session token needs to be entered.")
+            print("Provisioning response:", details[:2000] or "(no output)", flush=True)
+            raise SystemExit("Automatic activation failed. Confirm the matching APK, USB authorization and phone unlock. If it still fails, share the messages above (no token needed).")
+        print("[5/5] Shell access verified; opening app...", flush=True)
         launched = run(["shell", "am", "start", "--user", current, "-n", package+"/.MainActivity"], 15)
         if launched.returncode or b"Error:" in launched.stdout+launched.stderr:
             print("USB verified. Open GCamLogger manually.", flush=True)

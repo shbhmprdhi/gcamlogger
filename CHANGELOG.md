@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.5 — USB activation troubleshooting
+
+- Windows launcher uses `python` only and validates Python and the extracted script before running.
+- ADB discovery includes adjacent platform-tools and Android SDK environment paths.
+- Print explicit activation stages and sanitized Android provisioning errors instead of a generic failure.
+- Bypass configured HTTP proxies for the loopback USB tunnel; show bridge verification errors in the setup screen.
+- Keep automatic shell-only provisioning and authenticated allowlisted USB diagnostics; no token entry.
+
 ## 0.2.4 — Comprehensive session reliability
 
 - Wait for continuous logger readiness before capture; start hardware validation automatically on a new run or retry it when incomplete.

@@ -1,12 +1,12 @@
 # GCamLogger
 
-USB-first Android camera diagnostics for GCam tuning. v0.2.4 uses an authenticated laptop bridge, not Wireless ADB. Standard Camera2 and RAW tests work without the laptop.
+USB-first Android camera diagnostics for GCam tuning. v0.2.5 uses an authenticated laptop bridge, not Wireless ADB. Standard Camera2 and RAW tests work without the laptop.
 
 ## Quick start
-1. Install the signed Android APK from Releases. Install Python 3 and official Android Platform Tools on the laptop; put adb on PATH or pass --adb with the executable path.
+1. Install the signed Android APK from Releases. Install Python 3 and official Android Platform Tools on the laptop; put adb on PATH, extract platform-tools beside the bridge, or pass --adb with the executable path.
 2. Enable USB debugging, connect a data cable and approve the laptop's RSA prompt. Verify with adb devices -l.
-3. From this repository run python3 desktop/usb_bridge.py (Windows: py -3 desktop/usb_bridge.py or double-click desktop/Activate-GCamLogger.bat). If multiple phones, pass --serial.
-4. The launcher automatically provisions the session credential through a shell-only Android provider, verifies the USB bridge and opens GCamLogger. No manual token entry. Use the matching APK and launcher (v0.2.2 or newer). Keep USB and the bridge window open for shell diagnostics. Ctrl+C stops the bridge and removes its reverse tunnel.
+3. From this repository run python3 desktop/usb_bridge.py (Windows: python desktop/usb_bridge.py or double-click desktop/Activate-GCamLogger.bat). If multiple phones, pass --serial.
+4. The launcher automatically provisions the session credential through a shell-only Android provider, verifies the USB bridge and opens GCamLogger. No manual token entry. Use the matching APK and launcher (v0.2.2 or newer). Keep USB and the bridge window open for shell diagnostics. Ctrl+C stops the bridge and removes its reverse tunnel. The launcher prints five activation stages and sanitized provisioning failure details; the app also shows verification errors.
 5. Open Wizard and tap Start comprehensive calibration. The continuous USB logger runs across the whole session; pause/resume saves segments, and notification-guided camera tests reuse it. USB validation starts automatically, then dark/flat exposure ladders and gray-card shots, separate notification-guided stock/BSG tests, labeled media imports, and preliminary analysis. Finish and analyze to check outstanding/skipped tasks, then export the current run as one JSON in Report. Historical sessions can also be exported separately. Keep the app foreground during native RAW capture. Default wizard stores statistics rather than full DNGs; enable retention for selected reference sets.
 
 ## Security and evidence

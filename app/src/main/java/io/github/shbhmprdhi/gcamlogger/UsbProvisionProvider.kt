@@ -25,9 +25,9 @@ class UsbProvisionProvider : ContentProvider() {
         return try {
             UsbBridge.connect(arg)
             Bundle().apply{putString("status","connected")}
-        }catch(_:Exception){
+        }catch(e:Exception){
             UsbBridge.disconnect()
-            Bundle().apply{putString("status","verification_failed")}
+            Bundle().apply{putString("status","verification_failed");putString("reason",UsbBridge.lastError.ifBlank{e.javaClass.simpleName})}
         }finally{
             Binder.restoreCallingIdentity(identity)
         }

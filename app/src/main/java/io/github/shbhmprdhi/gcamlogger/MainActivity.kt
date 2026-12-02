@@ -105,6 +105,7 @@ class MainActivity:ComponentActivity(){
         var camera by remember{mutableStateOf(granted(Manifest.permission.CAMERA))}
         var notify by remember{mutableStateOf(notifyGranted())}
         var connected by remember{mutableStateOf(UsbBridge.verified)}
+        var usbError by remember{mutableStateOf(UsbBridge.lastError)}
         var logging by remember{mutableStateOf(RecordingService.active)}
         var comprehensive by remember{mutableStateOf(RecordingService.comprehensive)}
         var external by remember{mutableStateOf(RecordingService.externalActive)}
@@ -132,7 +133,7 @@ class MainActivity:ComponentActivity(){
         LaunchedEffect(Unit){
             while(true){
                 camera=granted(Manifest.permission.CAMERA);notify=notifyGranted()
-                connected=UsbBridge.verified;logging=RecordingService.active;comprehensive=RecordingService.comprehensive;external=RecordingService.externalActive;stopping=RecordingService.stopping;loggerReady=RecordingService.ready;pauseRequested=RecordingService.pauseRequested;guide=RecordingService.guideText;state=RecordingService.state
+                connected=UsbBridge.verified;usbError=UsbBridge.lastError;logging=RecordingService.active;comprehensive=RecordingService.comprehensive;external=RecordingService.externalActive;stopping=RecordingService.stopping;loggerReady=RecordingService.ready;pauseRequested=RecordingService.pauseRequested;guide=RecordingService.guideText;state=RecordingService.state
                 runId=CalibrationRun.id(this@MainActivity);runState=CalibrationRun.state(this@MainActivity)
                 if(camera&&ids.isEmpty())ids=runCatching{LiveProbe.ids(this@MainActivity)}.getOrDefault(emptyList())
                 if(camera&&tasks.isEmpty())tasks=CalibrationRun.planned(this@MainActivity).ifEmpty{Calibration.tasks(this@MainActivity)}
@@ -231,10 +232,10 @@ class MainActivity:ComponentActivity(){
                         }
                         if(!connected)Panel("2. Connect your laptop","Enable USB debugging under Developer options. Use a data cable, unlock the phone and approve the computer's RSA prompt."){
                             Secondary("Open Developer options"){settings(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)}
-                            Text("Install Python 3 and Android Platform Tools on your laptop. Extract the matching USB bridge ZIP and double-click Activate-GCamLogger.bat (or run python3 desktop/usb_bridge.py).")
+                            Text("Install Python 3 and Android Platform Tools on your laptop. Extract the matching USB bridge ZIP and double-click Activate-GCamLogger.bat (or run python usb_bridge.py in the extracted folder).")
                             Text("The launcher starts the bridge, provisions its private session credential and verifies shell access automatically. No token entry.")
                             LinearProgressIndicator(modifier=Modifier.fillMaxWidth())
-                            Text("Waiting for laptop activation… Keep this phone unlocked and USB connected.",style=MaterialTheme.typography.bodySmall)
+                            Text(if(usbError.isBlank())"Waiting for laptop activation… Keep this phone unlocked and USB connected. Check the laptop console for the activation stage." else "USB verification failed: "+usbError,style=MaterialTheme.typography.bodySmall)
                             Secondary("Continue with standard access"){tab="Scan"}
                         }else Panel("2. USB shell verified",UsbBridge.identity){
                             Text("Keep the laptop connected throughout privileged diagnostics. Disconnecting removes shell access.")
