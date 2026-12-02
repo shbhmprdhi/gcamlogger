@@ -33,6 +33,8 @@ class MainActivity:ComponentActivity(){
     private var externalBusy by mutableStateOf(false)
     private var externalStatus by mutableStateOf("")
     private var pending:File?=null
+    private var importLabel="unlabeled"
+    private var wizardImport=false
     private val permissions=registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()){}
     private val save=registerForActivityResult(ActivityResultContracts.CreateDocument("application/json")){uri->
         val source=pending;pending=null
@@ -45,12 +47,19 @@ class MainActivity:ComponentActivity(){
         if(uris.isNotEmpty()){externalBusy=true;io.launch{
             val msg=runCatching{
                 val folder=Diagnostics.session(this@MainActivity,"imported-media")
+                val label=importLabel
+                folder.resolve("import.json").writeText(org.json.JSONObject().put("testLabel",label).put("importedEpochMs",System.currentTimeMillis()).toString())
                 var count=0
                 uris.forEachIndexed{i,uri->runCatching{
                     val ext=android.webkit.MimeTypeMap.getSingleton().getExtensionFromMimeType(contentResolver.getType(uri)?:"")?:"bin"
                     val input=contentResolver.openInputStream(uri)?:error("Cannot read file")
-                    input.use{source->folder.resolve("media-"+i+"."+ext).outputStream().use{source.copyTo(it)}};count++
+                    val dest=folder.resolve("media-"+i+"."+ext)
+                    input.use{source->dest.outputStream().use{source.copyTo(it)}};count++
+                    val video=VideoEvidence.analyze(dest)
+                    if(video.optString("status")!="not_video")folder.resolve("media-"+i+"-analysis.json").writeText(video.toString())
                 }.onFailure{folder.resolve("errors.txt").appendText(it.toString()+"\n")}}
+                if(wizardImport)Calibration.record(this@MainActivity,"media",if(count==uris.size)"user_confirmed" else "partial",folder.name,"Imported $count files; completeness not verified")
+                wizardImport=false
                 "Imported "+count+" of "+uris.size+" files"
             }.getOrElse{"Import failed: "+it.message}
             withContext(Dispatchers.Main){externalStatus=msg;externalBusy=false}
@@ -85,6 +94,13 @@ class MainActivity:ComponentActivity(){
     @Composable private fun Secondary(label:String,enabled:Boolean=true,onClick:()->Unit){OutlinedButton(onClick=onClick,enabled=enabled,modifier=Modifier.fillMaxWidth()){Text(label)}}
     @Composable private fun Screen(){
         var tab by rememberSaveable{mutableStateOf("Setup")}
+        var taskId by rememberSaveable{mutableStateOf("")}
+        var reference by rememberSaveable{mutableStateOf(prefs.getString("referenceExposure","10")?:"10")}
+        var keepDng by rememberSaveable{mutableStateOf(false)}
+        var mediaLabel by rememberSaveable{mutableStateOf("")}
+        var showAll by rememberSaveable{mutableStateOf(false)}
+        var tasks by remember{mutableStateOf(emptyList<Calibration.Task>())}
+        var progress by remember{mutableStateOf(Calibration.statuses(this))}
         var camera by remember{mutableStateOf(granted(Manifest.permission.CAMERA))}
         var notify by remember{mutableStateOf(notifyGranted())}
         var connected by remember{mutableStateOf(UsbBridge.verified)}
@@ -102,21 +118,25 @@ class MainActivity:ComponentActivity(){
         var release by remember{mutableStateOf<Updater.Release?>(null)}
         val scope=rememberCoroutineScope()
         val working=busy||externalBusy
+        DisposableEffect(working){if(working)window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);onDispose{window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)}}
         LaunchedEffect(Unit){
             while(true){
                 camera=granted(Manifest.permission.CAMERA);notify=notifyGranted()
                 connected=UsbBridge.verified;active=RecordingService.active;guide=RecordingService.guideText;state=RecordingService.state
                 if(camera&&ids.isEmpty())ids=runCatching{LiveProbe.ids(this@MainActivity)}.getOrDefault(emptyList())
+                if(camera&&tasks.isEmpty())tasks=Calibration.tasks(this@MainActivity)
+                progress=Calibration.statuses(this@MainActivity)
                 delay(700)
             }
         }
         LaunchedEffect(externalStatus){if(externalStatus.isNotBlank())status=externalStatus}
         fun work(task:suspend ()->Unit){if(working)return;busy=true;scope.launch{try{task()}catch(e:CancellationException){throw e}catch(e:Exception){status=e.message?:e.toString()}finally{busy=false}}}
         fun settings(action:String){runCatching{startActivity(Intent(action))}.onFailure{status="Open this setting manually"}}
-        fun recording(guided:Boolean){
+        fun recording(guided:Boolean,app:String="stock",wizard:String=""){
             if(!connected||!notify){status="Verify USB access and grant notifications first";tab="Setup";return}
-            startForegroundService(Intent(this,RecordingService::class.java).putExtra("guided",guided));tab="Live"
+            startForegroundService(Intent(this,RecordingService::class.java).putExtra("guided",guided).putExtra("cameraApp",app).putExtra("wizardTask",wizard));tab="Live"
         }
+        fun terminal(v:String?)=v=="completed"||v=="user_confirmed"||v=="skipped"
         fun export(saveFile:Boolean){work{
             val f=withContext(Dispatchers.IO){UnifiedReport.export(this@MainActivity)}
             status="Unified JSON ready: "+android.text.format.Formatter.formatFileSize(this@MainActivity,f.length())
@@ -147,13 +167,79 @@ class MainActivity:ComponentActivity(){
                             OutlinedTextField(token,{token=it.trim()},label={Text("Session token from laptop")},singleLine=true,visualTransformation=PasswordVisualTransformation(),modifier=Modifier.fillMaxWidth())
                             Action("Verify USB shell",!working&&!active&&token.length>=20){work{
                                 val id=withContext(Dispatchers.IO){UsbBridge.connect(token)}
-                                token="";connected=true;status="Verified: "+id;tab="Scan"
+                                token="";connected=true;status="Verified: "+id;tab="Wizard"
                             }}
                             Secondary("Continue with standard access"){tab="Scan"}
                         }else Panel("2. USB shell verified",UsbBridge.identity){
                             Text("Keep the laptop connected throughout privileged diagnostics. Disconnecting removes shell access.")
                             Secondary("Disconnect",!active&&!working){UsbBridge.disconnect();connected=false}
-                            Action("Open diagnostics"){tab="Scan"}
+                            Action("Open calibration wizard"){tab="Wizard"}
+                        }
+                    }
+                    "Wizard"->{
+                        Text("Calibration wizard",style=MaterialTheme.typography.headlineMedium)
+                        val done=tasks.count{terminal(progress[it.id])}
+                        val skipped=tasks.count{progress[it.id]=="skipped"}
+                        val current=tasks.firstOrNull{it.id==taskId}?:tasks.firstOrNull{!terminal(progress[it.id])}
+                        Panel("Progress","$done / ${tasks.size} steps resolved · $skipped explicitly skipped. Failed and partial steps remain outstanding."){
+                            LinearProgressIndicator(progress={if(tasks.isEmpty())0f else done.toFloat()/tasks.size},modifier=Modifier.fillMaxWidth())
+                            if(!camera)Action("Grant camera permission"){requestMissing()}
+                            Text("Start with USB validation. RAW tests run in the foreground; keep the phone steady and the app visible. Notification guidance is available during external camera tests.",style=MaterialTheme.typography.bodySmall)
+                        }
+                        if(current!=null)Panel(current.title,current.instruction){
+                            Text("Status: "+(progress[current.id]?:"pending"))
+                            when(current.kind){
+                                "validation"->Action("Run validation and USB logcat",camera&&connected&&!working&&!active){work{
+                                    val f=withContext(Dispatchers.IO){Calibration.validation(this@MainActivity){msg->scope.launch{status=msg}}}
+                                    val v=org.json.JSONObject(f.resolve("validation.json").readText()).optString("status")
+                                    Calibration.record(this@MainActivity,current.id,v,f.name)
+                                    progress=Calibration.statuses(this@MainActivity);taskId="";status="Validation "+v
+                                }}
+                                "raw"->{
+                                    OutlinedTextField(reference,{reference=it;prefs.edit().putString("referenceExposure",it).apply()},label={Text("Reference exposure at ISO 100 (ms)")},singleLine=true,modifier=Modifier.fillMaxWidth())
+                                    Text("Three exposure levels per ISO: ¼, ½ and full reference, scaled by 100 / ISO and clamped to sensor range. Use the same reference and lighting for matched dark / flat sets; inspect clipping.")
+                                    Row(verticalAlignment=Alignment.CenterVertically){Checkbox(checked=keepDng,onCheckedChange={keepDng=it});Text("Retain original DNGs (large)")}
+                                    val ref=reference.toDoubleOrNull()
+                                    val valid=ref!=null&&ref.isFinite()&&ref>0
+                                    Action("Capture 5 RAW frames",camera&&valid&&!working&&!active){work{
+                                        try{
+                                            val f=withContext(Dispatchers.IO){RawLab.capture(this@MainActivity,current.camera,current.iso,Calibration.exposure(this@MainActivity,current,ref!!),5,keepDng,current.id)}
+                                            Calibration.record(this@MainActivity,current.id,"completed",f.name)
+                                        }catch(e:Exception){Calibration.record(this@MainActivity,current.id,"failed",detail=e.toString());throw e}
+                                        finally{progress=Calibration.statuses(this@MainActivity)}
+                                        taskId="";status="RAW sample saved"
+                                    }}
+                                    val phase=current.id.substringBefore('-')
+                                    if(phase=="dark"||phase=="flat")Secondary("Run remaining $phase ladder for camera "+current.camera,camera&&valid&&!working&&!active){work{
+                                        val batch=tasks.filter{it.kind=="raw"&&it.camera==current.camera&&it.id.startsWith("$phase-")&&!terminal(progress[it.id])}
+                                        for((index,t) in batch.withIndex()){
+                                            status="Camera ${t.camera} · $phase ${index+1}/${batch.size} · ISO ${t.iso}"
+                                            try{
+                                                val f=withContext(Dispatchers.IO){RawLab.capture(this@MainActivity,t.camera,t.iso,Calibration.exposure(this@MainActivity,t,ref!!),5,keepDng,t.id)}
+                                                Calibration.record(this@MainActivity,t.id,"completed",f.name)
+                                            }catch(e:CancellationException){throw e}catch(e:Exception){Calibration.record(this@MainActivity,t.id,"failed",detail=e.toString())}
+                                            progress=Calibration.statuses(this@MainActivity)
+                                        }
+                                        taskId="";status="Ladder attempted. Check incomplete or failed steps."
+                                    }}
+                                }
+                                "external"->Action("Start notification-guided test",connected&&notify&&!working&&!active){recording(true,if(current.id=="bsg")"bsg" else "stock",current.id)}
+                                "media"->{
+                                    OutlinedTextField(mediaLabel,{mediaLabel=it},label={Text("Test label (lens, mode, EIS on/off)")},modifier=Modifier.fillMaxWidth())
+                                    Action("Import labeled original files",mediaLabel.isNotBlank()&&!working&&!active){importLabel=mediaLabel;wizardImport=true;media.launch(arrayOf("image/*","video/*","application/xml","text/xml","application/octet-stream"))}
+                                    Text("Import in labeled batches. MP4 track timing and payload bitrate are measured automatically. Check that all intended clips and XML files are included.")
+                                }
+                            }
+                            Secondary("Skip this step",!working&&!active){Calibration.record(this@MainActivity,current.id,"skipped",detail="User explicitly skipped");progress=Calibration.statuses(this@MainActivity);taskId=""}
+                        }else if(tasks.isNotEmpty())Panel("Checklist resolved","Review skipped steps and run analysis. User-confirmed external steps are not independently verified."){
+                            Action("Open report"){tab="Report"}
+                        }
+                        Panel("Analysis","Candidate noise fits from matched dark/flat exposures and gray-card neutral gains. Not validated GCam coefficients."){
+                            Action("Calculate preliminary calibration",!working&&!active){work{val f=withContext(Dispatchers.IO){CalibrationAnalysis.run(this@MainActivity)};status="Analysis saved: "+f.name}}
+                        }
+                        Panel("Review checklist"){
+                            Secondary(if(showAll)"Hide full checklist" else "Show every step"){showAll=!showAll}
+                            if(showAll)tasks.forEach{t->TextButton(enabled=!working&&!active,onClick={taskId=t.id}){Text(t.title+" · "+(progress[t.id]?:"pending"))}}
                         }
                     }
                     "Scan"->{
@@ -188,7 +274,9 @@ class MainActivity:ComponentActivity(){
                                 Secondary("Skip"){startService(Intent(this@MainActivity,RecordingService::class.java).setAction("skip"))}
                                 Action("Stop logging"){startService(Intent(this@MainActivity,RecordingService::class.java).setAction("stop"))}
                             }else{
-                                Action("Guided lens and mode tests",connected&&notify&&!working){recording(true)}
+                                Action("Guided Mi Camera tests",connected&&notify&&!working){recording(true,"stock")}
+                                Secondary("Guided BSG tests",connected&&notify&&!working){recording(true,"bsg")}
+                                Secondary("Return to calibration wizard"){tab="Wizard"}
                                 Secondary("Start free recording",connected&&notify&&!working){recording(false)}
                                 if(!connected)Secondary("Connect USB"){tab="Setup"}
                             }
@@ -210,7 +298,7 @@ class MainActivity:ComponentActivity(){
                         Panel("One JSON file","Includes all local sessions, structured Camera2 values, runtime feed results, RAW metadata, shell logs and original media encoded as base64. Can be large. Review before sharing: media and system logs may contain private information."){
                             Action("Save single JSON",!working&&!active){export(true)}
                             Secondary("Share single JSON",!working&&!active){export(false)}
-                            Secondary("Import original photos / videos / XML",!working&&!active){media.launch(arrayOf("image/*","video/*","application/xml","text/xml","application/octet-stream"))}
+                            Secondary("Import original photos / videos / XML",!working&&!active){wizardImport=false;importLabel="manual import";media.launch(arrayOf("image/*","video/*","application/xml","text/xml","application/octet-stream"))}
                             Text("Saved sessions: "+(File(filesDir,"sessions").listFiles()?.count{it.isDirectory}?:0))
                         }
                         Panel("App updates"){
@@ -222,7 +310,7 @@ class MainActivity:ComponentActivity(){
             }}
             HorizontalDivider()
             Row(Modifier.fillMaxWidth().padding(horizontal=4.dp,vertical=4.dp),horizontalArrangement=Arrangement.SpaceEvenly){
-                listOf("Setup","Scan","Live","RAW","Report").forEach{item->TextButton(onClick={tab=item},contentPadding=PaddingValues(horizontal=7.dp,vertical=6.dp)){Text(item,color=if(tab==item)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)}}
+                listOf("Setup","Wizard","Scan","Live","RAW","Report").forEach{item->TextButton(onClick={tab=item},contentPadding=PaddingValues(horizontal=3.dp,vertical=6.dp)){Text(item,style=MaterialTheme.typography.labelSmall,color=if(tab==item)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)}}
             }
         }
         release?.let{r->AlertDialog(onDismissRequest={release=null},title={Text("Update "+r.tag)},text={Column(Modifier.heightIn(max=300.dp).verticalScroll(rememberScrollState())){Text(r.notes)}},confirmButton={TextButton(onClick={release=null;work{

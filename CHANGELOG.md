@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.2.1 — Guided calibration wizard
+
+- Persistent per-camera validation, dark/flat ISO and exposure ladders, gray-card lighting tasks, labeled media and external camera test checklist. Failed/partial/skipped/confirmed outcomes distinguished.
+- Five RAW frames per wizard point; sampled Bayer-position statistics and temporal pair variance, optional original DNG retention, preliminary matched-exposure noise fits and neutral gain candidates.
+- Separate notification-guided Mi Camera and BSG test plans with step numbers, Done/Skip/Stop and EIS comparison prompts.
+- MP4 track metadata, sample timing and estimated video payload bitrate; no unsupported claims about visually duplicate frames or automatic EIS effectiveness.
+- Single JSON retains progress, analysis, original selected media and prior sessions; on-device validation required.
+
 ## 0.2.0 — USB diagnostics and unified evidence
 
 - Replace Wireless ADB setup with an authenticated USB reverse bridge; laptop remains connected. No root or Wi-Fi required.

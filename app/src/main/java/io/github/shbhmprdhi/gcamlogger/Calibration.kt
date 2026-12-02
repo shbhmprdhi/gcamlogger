@@ -55,7 +55,7 @@ object Calibration {
         require(referenceMs.isFinite()&&referenceMs>0){"Enter a positive reference exposure"}
         val range=context.getSystemService(CameraManager::class.java).getCameraCharacteristics(task.camera).get(CameraCharacteristics.SENSOR_INFO_EXPOSURE_TIME_RANGE)?:error("No exposure range")
         // Keep a common reference exposure for dark and flat at each lens/ISO.
-        return (referenceMs*task.factor).coerceIn(range.lower/1e6,range.upper/1e6)
+        return (referenceMs*task.factor*(100.0/task.iso)).coerceIn(range.lower/1e6,range.upper/1e6)
     }
     fun validation(context:Context,progress:(String)->Unit):File{
         val dir=Diagnostics.session(context,"validation")
