@@ -1,0 +1,44 @@
+package io.github.shbhmprdhi.gcamlogger
+
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
+
+/** Authenticated USB reverse tunnel to the laptop. No wireless listener or arbitrary remote commands. */
+object UsbBridge {
+    @Volatile private var token=""
+    @Volatile var verified=false
+        private set
+    @Volatile var identity=""
+        private set
+
+    fun connect(value:String):String {
+        require(value.matches(Regex("[A-Za-z0-9_-]{20,80}"))){"Enter the token printed on your laptop."}
+        token=value;verified=false
+        val id=call("id",4096,5)
+        check(id.contains("uid=2000(shell)")||id.contains("uid=0(root)")){"USB shell identity not verified"}
+        identity=id.trim();verified=true
+        return identity
+    }
+    fun disconnect(){verified=false;token="";identity=""}
+    fun shell(command:String,maxBytes:Int=2_000_000,seconds:Long=20):String {
+        check(verified){"Connect the USB bridge first"}
+        return call(command,maxBytes,seconds)
+    }
+    private fun call(command:String,maxBytes:Int,seconds:Long):String {
+        val c=URL("http://127.0.0.1:38491/v1/collect").openConnection() as HttpURLConnection
+        try {
+            c.requestMethod="POST";c.connectTimeout=4000;c.readTimeout=((seconds.coerceIn(1,45)+5)*1000).toInt()
+            c.instanceFollowRedirects=false;c.doOutput=true
+            c.setRequestProperty("Authorization","Bearer "+token)
+            c.setRequestProperty("Content-Type","application/json")
+            val data=JSONObject().put("command",command).put("maxBytes",maxBytes).put("seconds",seconds).toString().toByteArray()
+            c.setFixedLengthStreamingMode(data.size)
+            c.outputStream.use{it.write(data)}
+            check(c.responseCode==200){"USB bridge rejected request (HTTP "+c.responseCode+")"}
+            val response=JSONObject(c.inputStream.bufferedReader().use{it.readText()})
+            return response.getString("output")
+        }catch(e:Exception){verified=false;throw IllegalStateException("USB bridge unavailable: "+e.message,e)}
+        finally{c.disconnect()}
+    }
+}

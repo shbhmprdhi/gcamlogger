@@ -26,20 +26,18 @@ object Diagnostics {
         "mi-camera-package" to "dumpsys package com.android.camera",
         "vendor-inventory" to "ls -lR /vendor/etc/camera /vendor/lib64/camera /vendor/lib/camera /odm/etc/camera /odm/lib64/camera /vendor/lib64/hw /vendor/etc/vintf",
         "properties" to "getprop ro.product.device; getprop ro.soc.model; getprop ro.board.platform; getprop ro.build.fingerprint; getprop ro.vendor.build.fingerprint; getprop ro.build.version.security_patch",
-        "watch-help" to "cmd media.camera help"
+        "watch-help" to "cmd media.camera help",
+        "vendor-properties" to "getprop",
+        "media-metrics" to "dumpsys media.metrics",
+        "media-extractor" to "dumpsys media.extractor"
     )
     fun session(context: Context, prefix: String): File = File(context.filesDir, "sessions/"+prefix+"-"+System.currentTimeMillis()).apply { mkdirs() }
     fun redact(s: String): String = s.replace(Regex("(?im)^.*(?:serialno|android_id|imei|imsi|accountName|latitude|longitude).*$"), "[REDACTED]")
-    private fun jsonValue(value: Any?): Any = when(value) {
-        null -> JSONObject.NULL
-        is Number, is Boolean, is String -> value
-        is Range<*> -> JSONObject().put("lower",value.lower.toString()).put("upper",value.upper.toString())
-        else -> if (value.javaClass.isArray) JSONArray().apply { for(i in 0 until java.lang.reflect.Array.getLength(value)) put(jsonValue(java.lang.reflect.Array.get(value,i))) } else value.toString()
-    }
+    private fun jsonValue(value: Any?): Any = MetadataJson.value(value)
     private fun streams(map: StreamConfigurationMap?): JSONArray = JSONArray().apply {
         map?.outputFormats?.forEach { fmt ->
             val sizes = JSONArray()
-            map.getOutputSizes(fmt)?.forEach { size ->
+            (map.getOutputSizes(fmt).orEmpty().toList()+runCatching { map.getHighResolutionOutputSizes(fmt).orEmpty().toList() }.getOrDefault(emptyList())).distinct().forEach { size ->
                 sizes.put(JSONObject().put("width",size.width).put("height",size.height)
                     .put("minFrameDurationNs",runCatching { map.getOutputMinFrameDuration(fmt,size) }.getOrDefault(-1))
                     .put("stallDurationNs",runCatching { map.getOutputStallDuration(fmt,size) }.getOrDefault(-1)))
@@ -50,7 +48,7 @@ object Diagnostics {
     fun scan(context: Context): File {
         val dir = session(context,"scan")
         val status = JSONObject()
-        val device = JSONObject().put("model",Build.MODEL).put("device",Build.DEVICE).put("board",Build.BOARD).put("android",Build.VERSION.RELEASE).put("sdk",Build.VERSION.SDK_INT).put("fingerprint",Build.FINGERPRINT).put("buildType",Build.TYPE).put("buildTags",Build.TAGS).put("accessMode",if(Adb.verified) "verified_adb_shell" else "standard_app")
+        val device = JSONObject().put("model",Build.MODEL).put("device",Build.DEVICE).put("board",Build.BOARD).put("android",Build.VERSION.RELEASE).put("sdk",Build.VERSION.SDK_INT).put("fingerprint",Build.FINGERPRINT).put("buildType",Build.TYPE).put("buildTags",Build.TAGS).put("accessMode",if(UsbBridge.verified) "verified_usb_shell" else "standard_app")
         if (Build.VERSION.SDK_INT >= 31) device.put("soc",Build.SOC_MODEL)
         dir.resolve("device.json").writeText(device.toString(2))
         val sensors = context.getSystemService(SensorManager::class.java).getSensorList(android.hardware.Sensor.TYPE_ALL)
@@ -97,8 +95,8 @@ object Diagnostics {
         }.onFailure { status.put("camera2",it.toString()) }
         dir.resolve("camera2.json").writeText(cameras.toString(2))
         commands.forEach { (name,command) ->
-            if (!Adb.verified) status.put(name,"Skipped: verified ADB shell required") else {
-                runCatching { Adb.shell(command) }.onSuccess {
+            if (!UsbBridge.verified) status.put(name,"Skipped: verified ADB shell required") else {
+                runCatching { UsbBridge.shell(command) }.onSuccess {
                     dir.resolve(name+".txt").writeText(redact(it))
                     status.put(name,if(it.contains("Permission denied",true) || it.contains("OUTPUT LIMIT") || it.contains("TIMEOUT: PARTIAL OUTPUT")) "partial/restricted; inspect raw output" else "collected; inspect raw output")
                 }.onFailure { status.put(name,it.toString()) }

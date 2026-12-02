@@ -82,7 +82,7 @@ object RawLab {
                     val obj=JSONObject().put("cameraId",id).put("requestedIso",iso).put("requestedExposureNs",ns)
                     metadata.keys.forEach { key ->
                         val v=runCatching { metadata.get(key) }.getOrNull()
-                        obj.put(key.name, when(v){ null->JSONObject.NULL; is Number,is Boolean,is String->v; else-> if(v.javaClass.isArray) org.json.JSONArray().apply{for(j in 0 until java.lang.reflect.Array.getLength(v))put(java.lang.reflect.Array.get(v,j)?.toString())} else v.toString() })
+                        if(!key.name.contains("gps",true)) obj.put(key.name,MetadataJson.value(v))
                     }
                     dir.resolve(prefix+".json").writeText(obj.toString(2))
                 }

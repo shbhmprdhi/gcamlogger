@@ -73,19 +73,20 @@ class RecordingService : Service() {
         val dir=folder!!
         job=scope.launch {
             try {
-                if(!Adb.verified) error("ADB not verified")
-                dir.resolve("watch-start.txt").writeText(Diagnostics.redact(Adb.shell("cmd media.camera watch start -m 3a")))
+                if(!UsbBridge.verified) error("ADB not verified")
+                UsbBridge.shell("bridge log start")
+                dir.resolve("watch-start.txt").writeText(Diagnostics.redact(UsbBridge.shell("cmd media.camera watch start -m 3a")))
                 while(isActive) {
                     val stamp=System.currentTimeMillis()
-                    val logs=Adb.shell("logcat -d -t 700 -v epoch -s CameraService Camera3-Device CamX CHI QCamera MiuiCamera MediaCodec CCodec AndroidRuntime",500_000)
+                    val logs=UsbBridge.shell("logcat -d -t 700 -v epoch -s CameraService Camera3-Device CamX CHI QCamera MiuiCamera MediaCodec CCodec AndroidRuntime",500_000)
                     dir.resolve("logcat.txt").appendText("\n--- "+stamp+" ---\n"+Diagnostics.redact(logs))
-                    dir.resolve("camera-snapshots.txt").appendText("\n--- "+stamp+" ---\n"+Diagnostics.redact(Adb.shell("dumpsys media.camera",1_000_000)))
-                    dir.resolve("tag-monitor.txt").appendText("\n--- "+stamp+" ---\n"+Diagnostics.redact(Adb.shell("cmd media.camera watch dump",500_000)))
+                    dir.resolve("camera-snapshots.txt").appendText("\n--- "+stamp+" ---\n"+Diagnostics.redact(UsbBridge.shell("dumpsys media.camera",1_000_000)))
+                    dir.resolve("tag-monitor.txt").appendText("\n--- "+stamp+" ---\n"+Diagnostics.redact(UsbBridge.shell("cmd media.camera watch dump",500_000)))
                     if(dir.walkTopDown().filter { it.isFile }.sumOf { it.length() } > 100_000_000L) error("100 MB session limit reached")
                     delay(4000)
                 }
             } catch(e:Exception) { if(e !is CancellationException) { state="Stopped: "+e.message; dir.resolve("error.txt").writeText(e.toString()); stopSelf() } }
-            finally { withContext(NonCancellable) { runCatching { Adb.shell("cmd media.camera watch stop",10000,5) } } }
+            finally { withContext(NonCancellable) { runCatching { dir.resolve("logcat.txt").appendText("\n"+Diagnostics.redact(UsbBridge.shell("bridge log stop",500000,5))) }; runCatching { UsbBridge.shell("cmd media.camera watch stop",10000,5) } } }
         }
         return START_NOT_STICKY
     }
