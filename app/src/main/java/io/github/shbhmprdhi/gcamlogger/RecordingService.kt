@@ -36,6 +36,8 @@ class RecordingService : Service() {
             private set
         @Volatile var externalActive=false
             private set
+        @Volatile var ready=false
+            private set
         @Volatile var stopping=false
             private set
         @Volatile var state="Idle"
@@ -76,7 +78,7 @@ class RecordingService : Service() {
         externalActive=false;guided=false;wizardTask="";guideText=""
     }
     private fun startGuide(intent:Intent){
-        if(externalActive||stopping||nativeTask)return
+        if(externalActive||stopping||nativeTask||!ready)return
         wizardTask=intent.getStringExtra("wizardTask").orEmpty()
         plan=if(intent.getStringExtra("cameraApp")=="bsg")TestPlan.bsg else TestPlan.stock
         guided=intent.getBooleanExtra("guided",false)
@@ -132,8 +134,8 @@ class RecordingService : Service() {
     private fun stopNow(){
         if(stopping)return
         finishGuide()
-        stopping=true;state="Saving logs";mark("stop: "+endReason);refresh()
-        job?.cancel()
+        stopping=true;ready=false;state="Saving logs";mark("stop: "+endReason);refresh()
+        // The worker observes stopping at the next boundary; it always reaches its final drain.
     }
     override fun onStartCommand(intent:Intent?,flags:Int,startId:Int):Int{
         when(intent?.action){
@@ -161,12 +163,12 @@ class RecordingService : Service() {
         if(active)return START_NOT_STICKY
         comprehensive=intent?.getBooleanExtra("comprehensive",false)==true
         if(!UsbBridge.verified||(comprehensive&&CalibrationRun.id(this).isBlank())){stopSelf();return START_NOT_STICKY}
-        pauseRequested=false;stopping=false;nativeTask=false;endReason="paused"
+        pauseRequested=false;stopping=false;ready=false;nativeTask=false;endReason="paused"
         folder=Diagnostics.session(this,if(comprehensive)"continuous-log" else "live")
         active=true;state="Recording";externalActive=false;guided=false;wizardTask=""
         startForeground(10,notification())
         if(comprehensive)CalibrationRun.setState(this,"running",folder!!.name)
-        else if(intent!=null)startGuide(intent)
+        val initialGuide=if(comprehensive)null else intent
         val dir=folder!!
         mark("started")
         job=scope.launch {
@@ -175,7 +177,8 @@ class RecordingService : Service() {
             try{
                 UsbBridge.shell("bridge log start")
                 dir.resolve("watch-start.txt").writeText(Diagnostics.redact(UsbBridge.shell("cmd media.camera watch start -m 3a")))
-                while(isActive){
+                withContext(Dispatchers.Main){if(!stopping){ready=true;initialGuide?.let{startGuide(it)};refresh()}}
+                while(isActive&&!stopping){
                     val stamp=System.currentTimeMillis()
                     val logs=UsbBridge.shell("logcat -d -t 700 -v epoch -s CameraService Camera3-Device CamX CHI QCamera MiuiCamera MediaCodec CCodec AndroidRuntime",2_000_000)
                     val snapshot=UsbBridge.shell("dumpsys media.camera",1_000_000)
@@ -184,20 +187,21 @@ class RecordingService : Service() {
                     dir.resolve(base+"-logcat.txt").writeText(Diagnostics.redact(logs))
                     dir.resolve(base+"-camera.txt").writeText(Diagnostics.redact(snapshot))
                     dir.resolve(base+"-watch.txt").writeText(Diagnostics.redact(watch))
+                    if(listOf(logs,snapshot,watch).any{it.contains("[OUTPUT LIMIT]")||it.contains("[DROPPED LOG LINES")||it.contains("[LOGCAT NOT RUNNING]")||it.contains("[TIMEOUT: PARTIAL OUTPUT]")})dir.resolve("collection-warnings.txt").appendText("$stamp · truncated or unavailable diagnostic output\n")
                     if(dir.walkTopDown().filter{it.isFile}.sumOf{it.length()}>200_000_000L||dir.usableSpace<100_000_000L)error("Log segment storage limit reached; pause and resume after checking storage")
-                    delay(8000)
+                    repeat(8){if(!stopping)delay(1000)}
                 }
             }catch(e:Exception){
                 if(e !is CancellationException){failed=true;dir.resolve("error.txt").writeText(e.toString())}
             }finally{
                 withContext(NonCancellable){
-                    val finalOk=runCatching{dir.resolve("final-logcat.txt").writeText(Diagnostics.redact(UsbBridge.shell("bridge log stop",2_000_000,5)))}.isSuccess
+                    val finalOk=runCatching{val logs=UsbBridge.shell("bridge log stop",2_000_000,5);dir.resolve("final-logcat.txt").writeText(Diagnostics.redact(logs));!logs.contains("[OUTPUT LIMIT]")&&!logs.contains("[DROPPED LOG LINES")&&!logs.contains("[LOGCAT NOT RUNNING]")}.getOrDefault(false)
                     runCatching{UsbBridge.shell("cmd media.camera watch stop",10000,5)}
-                    dir.resolve("segment-status.json").writeText(org.json.JSONObject().put("endedEpochMs",System.currentTimeMillis()).put("finalDrainSucceeded",finalOk).put("reason",if(failed)"interrupted" else endReason).toString())
+                    runCatching{dir.resolve("segment-status.json").writeText(org.json.JSONObject().put("endedEpochMs",System.currentTimeMillis()).put("finalDrainSucceeded",finalOk).put("reason",if(failed)"interrupted" else endReason).toString())}
                     withContext(Dispatchers.Main){
-                        finishGuide()
+                        runCatching{finishGuide()}
                         if(comprehensive)CalibrationRun.setState(this@RecordingService,if(failed||!finalOk)"interrupted" else endReason,dir.name)
-                        active=false;comprehensive=false;externalActive=false;stopping=false;pauseRequested=false;guideText=""
+                        active=false;comprehensive=false;externalActive=false;stopping=false;ready=false;pauseRequested=false;guideText=""
                         state=if(failed||!finalOk)"Interrupted — reconnect and resume" else "Stopped"
                         stopForeground(STOP_FOREGROUND_REMOVE);stopSelf()
                     }
@@ -215,7 +219,7 @@ class RecordingService : Service() {
         if(active){
             if(comprehensive)CalibrationRun.setState(this,"interrupted","Service destroyed before clean stop")
             runCatching{finishGuide()};job?.cancel()
-            active=false;comprehensive=false;externalActive=false;stopping=false;pauseRequested=true
+            active=false;comprehensive=false;externalActive=false;stopping=false;ready=false;pauseRequested=true
         }
         guideText="";super.onDestroy()
     }

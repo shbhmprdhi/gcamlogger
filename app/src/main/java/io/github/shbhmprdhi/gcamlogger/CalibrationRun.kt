@@ -53,6 +53,7 @@ object CalibrationRun {
         for(segment in segments){
             val info=runCatching{JSONObject(segment.resolve("segment-status.json").readText())}.getOrNull()
             if(info==null||!info.optBoolean("finalDrainSucceeded")||info.optString("reason")=="interrupted")warnings.put("Incomplete log segment: "+segment.name)
+            if(segment.resolve("collection-warnings.txt").exists())warnings.put("Truncated or unavailable output in "+segment.name)
         }
         for(task in planned(context)){
             val entry=latest.optJSONObject(task.id)

@@ -109,6 +109,7 @@ class MainActivity:ComponentActivity(){
         var comprehensive by remember{mutableStateOf(RecordingService.comprehensive)}
         var external by remember{mutableStateOf(RecordingService.externalActive)}
         var stopping by remember{mutableStateOf(RecordingService.stopping)}
+        var loggerReady by remember{mutableStateOf(RecordingService.ready)}
         var pauseRequested by remember{mutableStateOf(RecordingService.pauseRequested)}
         var runId by remember{mutableStateOf(CalibrationRun.id(this))}
         var runState by remember{mutableStateOf(CalibrationRun.state(this))}
@@ -126,12 +127,12 @@ class MainActivity:ComponentActivity(){
         val scope=rememberCoroutineScope()
         val working=busy||externalBusy
         val active=logging&&(!comprehensive||external||stopping||pauseRequested)
-        val canCollect=logging&&comprehensive&&!external&&!stopping&&!pauseRequested&&connected
+        val canCollect=logging&&loggerReady&&comprehensive&&!external&&!stopping&&!pauseRequested&&connected
         DisposableEffect(working){if(working)window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);onDispose{window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)}}
         LaunchedEffect(Unit){
             while(true){
                 camera=granted(Manifest.permission.CAMERA);notify=notifyGranted()
-                connected=UsbBridge.verified;logging=RecordingService.active;comprehensive=RecordingService.comprehensive;external=RecordingService.externalActive;stopping=RecordingService.stopping;pauseRequested=RecordingService.pauseRequested;guide=RecordingService.guideText;state=RecordingService.state
+                connected=UsbBridge.verified;logging=RecordingService.active;comprehensive=RecordingService.comprehensive;external=RecordingService.externalActive;stopping=RecordingService.stopping;loggerReady=RecordingService.ready;pauseRequested=RecordingService.pauseRequested;guide=RecordingService.guideText;state=RecordingService.state
                 runId=CalibrationRun.id(this@MainActivity);runState=CalibrationRun.state(this@MainActivity)
                 if(camera&&ids.isEmpty())ids=runCatching{LiveProbe.ids(this@MainActivity)}.getOrDefault(emptyList())
                 if(camera&&tasks.isEmpty())tasks=CalibrationRun.planned(this@MainActivity).ifEmpty{Calibration.tasks(this@MainActivity)}
@@ -153,6 +154,18 @@ class MainActivity:ComponentActivity(){
                 }
             }
         }
+        suspend fun validateRun(){
+            RecordingService.nativeTask=true
+            try{
+                val f=withContext(Dispatchers.IO){Calibration.validation(this@MainActivity){msg->scope.launch{status=msg}}}
+                val v=withContext(Dispatchers.IO){org.json.JSONObject(f.resolve("validation.json").readText()).optString("status")}
+                Calibration.record(this@MainActivity,"validation",v,f.name)
+                progress=Calibration.statuses(this@MainActivity);taskId="";status="Validation "+v
+            }finally{
+                RecordingService.nativeTask=false
+                if(RecordingService.active)startService(Intent(this@MainActivity,RecordingService::class.java).setAction("native-ended"))
+            }
+        }
         fun beginRun(fresh:Boolean){
             work{
                 if(fresh){
@@ -162,6 +175,9 @@ class MainActivity:ComponentActivity(){
                 }
                 startForegroundService(Intent(this@MainActivity,RecordingService::class.java).putExtra("comprehensive",true))
                 status="Starting continuous USB logging"
+                val started=withTimeoutOrNull(60_000){while(!RecordingService.ready){delay(250);if(!UsbBridge.verified)error("USB connection interrupted")};true}?:false
+                if(!started){status="Logger did not become ready; check USB and resume";return@work}
+                if(!terminal(Calibration.statuses(this@MainActivity)["validation"]))validateRun()
             }
         }
         fun settings(action:String){runCatching{startActivity(Intent(action))}.onFailure{status="Open this setting manually"}}
@@ -182,7 +198,7 @@ class MainActivity:ComponentActivity(){
         fun finishRun(){work{
             if(RecordingService.active){
                 startService(Intent(this@MainActivity,RecordingService::class.java).setAction("finish"))
-                withTimeout(75_000){while(RecordingService.active)delay(250)}
+                check(withTimeoutOrNull(100_000){while(RecordingService.active)delay(250);true}==true){"Logger still saving; retry Finish when stopped"}
             }
             val result=withContext(Dispatchers.IO){
                 val analysis=CalibrationAnalysis.run(this@MainActivity)
@@ -232,14 +248,14 @@ class MainActivity:ComponentActivity(){
                         val skipped=tasks.count{progress[it.id] in setOf("skipped","user_confirmed_with_skips")}
                         val outstanding=tasks.count{!terminal(progress[it.id])}
                         val current=tasks.firstOrNull{it.id==taskId}?:tasks.firstOrNull{!terminal(progress[it.id])}
-                        Panel("Comprehensive session",if(runId.isBlank())"Start a new run with its own evidence and checklist." else "$runId · "+if(logging&&comprehensive)state else if(runState=="running")"Interrupted — resume" else runState){
+                        Panel("Comprehensive session",if(runId.isBlank())"Close other camera apps and aim at a well-lit scene. Start creates a fresh checklist and automatically runs hardware validation." else "$runId · "+if(logging&&comprehensive)state else if(runState=="running")"Interrupted — resume" else runState){
                             if(!logging){
                                 if(runId.isBlank()||runState=="finished")Action(if(runId.isBlank())"Start comprehensive calibration" else "Start a new calibration run",camera&&notify&&connected&&!working&&tasks.isNotEmpty()){beginRun(true)}
                                 if(runId.isNotBlank())Secondary("Resume existing run",camera&&notify&&connected&&!working){beginRun(false)}
                                 if(!connected)Secondary("Connect USB first"){tab="Setup"}
                                 if(!camera||!notify)Secondary("Grant required permissions"){requestMissing()}
                             }else if(comprehensive){
-                                Text(if(stopping||pauseRequested)"Saving current segment…" else "Continuous HAL / logcat recording active. Keep USB connected.")
+                                Text(if(stopping||pauseRequested)"Saving current segment…" else if(loggerReady)"Continuous HAL / logcat recording active. Keep USB connected." else "Starting USB logging…")
                                 Secondary("Pause session",!stopping&&!pauseRequested){startService(Intent(this@MainActivity,RecordingService::class.java).setAction("stop"))}
                             }else Text("Stop standalone Live recording before starting a comprehensive session.")
                             if(runId.isNotBlank())Action("Finish, analyze & review report",!working&&!active&&!stopping){finishConfirm=true}
@@ -253,12 +269,7 @@ class MainActivity:ComponentActivity(){
                         if(current!=null)Panel(current.title,current.instruction){
                             Text("Status: "+(progress[current.id]?:"pending"))
                             when(current.kind){
-                                "validation"->Action("Run validation and USB logcat",camera&&canCollect&&!working){nativeWork{
-                                    val f=withContext(Dispatchers.IO){Calibration.validation(this@MainActivity){msg->scope.launch{status=msg}}}
-                                    val v=org.json.JSONObject(f.resolve("validation.json").readText()).optString("status")
-                                    Calibration.record(this@MainActivity,current.id,v,f.name)
-                                    progress=Calibration.statuses(this@MainActivity);taskId="";status="Validation "+v
-                                }}
+                                "validation"->Action("Retry validation",camera&&canCollect&&!working){work{validateRun()}}
                                 "raw"->{
                                     OutlinedTextField(reference,{reference=it;prefs.edit().putString("referenceExposure",it).apply()},label={Text("Reference exposure at ISO 100 (ms)")},singleLine=true,modifier=Modifier.fillMaxWidth())
                                     Text("Three exposure levels per ISO: ¼, ½ and full reference, scaled by 100 / ISO and clamped to sensor range. Use the same reference and lighting for matched dark / flat sets; inspect clipping.")
@@ -310,7 +321,7 @@ class MainActivity:ComponentActivity(){
                     "Scan"->{
                         Text("Hardware & runtime",style=MaterialTheme.typography.headlineMedium)
                         Panel(if(connected)"Full USB hardware scan" else "Standard hardware scan","Camera IDs, matrices, vendor tags, stream maps and accessible sensor characteristics. USB adds HAL and vendor dumps."){
-                            Action("Collect hardware evidence",camera&&!working&&!active){work{
+                            Action("Collect hardware evidence",camera&&!working&&!logging){work{
                                 val f=withContext(Dispatchers.IO){Diagnostics.scan(this@MainActivity)}
                                 status="Scan saved: "+f.name
                             }}
@@ -318,11 +329,11 @@ class MainActivity:ComponentActivity(){
                         }
                         Panel("Per-lens live feed probe","Runs an eight-second native YUV stream per camera, records actual frame timing, luma histograms and capture-result keys including exposure, gains, noise and physical IDs. Point the lens at a well-lit scene."){
                             if(ids.isEmpty())Text("Grant camera access to enumerate public camera IDs.")
-                            ids.forEach{id->Secondary("Probe camera "+id,camera&&!working&&!active){work{
+                            ids.forEach{id->Secondary("Probe camera "+id,camera&&!working&&!logging){work{
                                 val f=withContext(Dispatchers.IO){LiveProbe.capture(this@MainActivity,id)}
                                 status="Probe saved: "+f.name+" — check result status in JSON"
                             }}}
-                            Action("Probe all accessible cameras",camera&&ids.isNotEmpty()&&!working&&!active){work{
+                            Action("Probe all accessible cameras",camera&&ids.isNotEmpty()&&!working&&!logging){work{
                                 val list=ids
                                 for(id in list){status="Testing camera "+id;withContext(Dispatchers.IO){LiveProbe.capture(this@MainActivity,id)}}
                                 status="All "+list.size+" camera probes attempted; individual outcomes in JSON"
@@ -353,7 +364,7 @@ class MainActivity:ComponentActivity(){
                         OutlinedTextField(selected,{selected=it},label={Text("Camera ID")},singleLine=true,modifier=Modifier.fillMaxWidth())
                         OutlinedTextField(iso,{iso=it},label={Text("ISO")},singleLine=true,modifier=Modifier.fillMaxWidth())
                         OutlinedTextField(exposure,{exposure=it},label={Text("Exposure ms")},singleLine=true,modifier=Modifier.fillMaxWidth())
-                        Action("Capture 3 RAW frames",camera&&!working&&!active&&(iso.toIntOrNull()?:0)>0&&(exposure.toDoubleOrNull()?:0.0)>0){work{
+                        Action("Capture 3 RAW frames",camera&&!working&&!logging&&(iso.toIntOrNull()?:0)>0&&(exposure.toDoubleOrNull()?:0.0)>0){work{
                             val f=withContext(Dispatchers.IO){RawLab.capture(this@MainActivity,selected,iso.toInt(),exposure.toDouble())}
                             status="RAW set saved: "+f.name
                         }}
