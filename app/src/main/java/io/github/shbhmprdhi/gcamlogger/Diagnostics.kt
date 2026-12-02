@@ -31,7 +31,11 @@ object Diagnostics {
         "media-metrics" to "dumpsys media.metrics",
         "media-extractor" to "dumpsys media.extractor"
     )
-    fun session(context: Context, prefix: String): File = File(context.filesDir, "sessions/"+prefix+"-"+System.currentTimeMillis()).apply { mkdirs() }
+    fun session(context: Context, prefix: String): File = File(context.filesDir, "sessions/"+prefix+"-"+System.currentTimeMillis()+"-"+java.util.UUID.randomUUID().toString().take(6)).apply {
+        mkdirs()
+        val run=CalibrationRun.id(context)
+        if(run.isNotBlank())resolve("run-link.json").writeText(JSONObject().put("runId",run).put("createdEpochMs",System.currentTimeMillis()).toString())
+    }
     fun redact(s: String): String = s.replace(Regex("(?im)^.*(?:serialno|android_id|imei|imsi|accountName|latitude|longitude).*$"), "[REDACTED]")
     private fun jsonValue(value: Any?): Any = MetadataJson.value(value)
     private fun streams(map: StreamConfigurationMap?): JSONArray = JSONArray().apply {

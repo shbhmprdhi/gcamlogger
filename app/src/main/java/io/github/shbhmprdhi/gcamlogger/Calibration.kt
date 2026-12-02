@@ -42,7 +42,7 @@ object Calibration {
         list.add(Task("media-bsg-xml","Import BSG XML","Export the exact BSG configuration and select the XML file.","media"))
         return list
     }
-    private fun folder(context:Context)=File(context.filesDir,"sessions/calibration-wizard").apply{mkdirs()}
+    private fun folder(context:Context)=CalibrationRun.progressFile(context).parentFile!!
     @Synchronized fun record(context:Context,id:String,status:String,evidence:String="",detail:String=""){
         val f=folder(context).resolve("progress.json")
         val obj=runCatching{JSONObject(f.readText())}.getOrDefault(JSONObject())
@@ -67,25 +67,27 @@ object Calibration {
         val result=JSONObject().put("startedEpochMs",System.currentTimeMillis())
         val probes=JSONArray()
         val usb=UsbBridge.verified
+        val ownsLogs=usb&&!RecordingService.comprehensive
         result.put("usbAtStart",usb)
         try{
-            if(usb){UsbBridge.shell("bridge log start");runCatching{dir.resolve("watch-start.txt").writeText(Diagnostics.redact(UsbBridge.shell("cmd media.camera watch start -m 3a")))}}
+            if(ownsLogs){UsbBridge.shell("bridge log start");runCatching{dir.resolve("watch-start.txt").writeText(Diagnostics.redact(UsbBridge.shell("cmd media.camera watch start -m 3a")))}}
             progress("Collecting hardware and HAL baseline")
             val scan=Diagnostics.scan(context);result.put("hardwareSession",scan.name)
             for(id in LiveProbe.ids(context)){
+                if(RecordingService.pauseRequested||!UsbBridge.verified)break
                 progress("Validating camera $id")
                 val f=LiveProbe.capture(context,id)
                 val r=runCatching{JSONObject(f.resolve("feed.json").readText()).optString("status")}.getOrDefault("unknown")
                 probes.put(JSONObject().put("cameraId",id).put("session",f.name).put("status",r))
-                if(usb&&UsbBridge.verified){
+                if(ownsLogs&&UsbBridge.verified){
                     runCatching{dir.resolve("logcat.txt").appendText("\n--- camera $id ---\n"+Diagnostics.redact(UsbBridge.shell("logcat -d -t 700 -v epoch -s CameraService Camera3-Device CamX CHI QCamera MiuiCamera MediaCodec CCodec AndroidRuntime",500000)))}
                     runCatching{dir.resolve("camera-snapshots.txt").appendText("\n--- camera $id ---\n"+Diagnostics.redact(UsbBridge.shell("dumpsys media.camera",1000000)))}
                 }
             }
-            result.put("status",if(usb&&UsbBridge.verified&&probes.length()>0&&(0 until probes.length()).all{probes.getJSONObject(it).optString("status")=="completed"})"completed" else "partial")
+            result.put("status",if(usb&&UsbBridge.verified&&probes.length()==LiveProbe.ids(context).size&&probes.length()>0&&(0 until probes.length()).all{probes.getJSONObject(it).optString("status")=="completed"})"completed" else "partial")
         }catch(e:Exception){result.put("status","failed").put("error",e.toString())}
         finally{
-            if(usb&&UsbBridge.verified){
+            if(ownsLogs&&UsbBridge.verified){
                 runCatching{dir.resolve("logcat.txt").appendText("\n"+Diagnostics.redact(UsbBridge.shell("bridge log stop",500000,5)))}
                 runCatching{UsbBridge.shell("cmd media.camera watch stop",10000,5)}
             }

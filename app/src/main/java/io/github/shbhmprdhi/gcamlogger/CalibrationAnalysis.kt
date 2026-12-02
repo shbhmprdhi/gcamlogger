@@ -10,7 +10,7 @@ object CalibrationAnalysis {
     private data class Point(val x:Double,val y:Double,val task:String,val exposure:Long)
     fun run(context:Context):File{
         val root=File(context.filesDir,"sessions")
-        val latest=runCatching{JSONObject(root.resolve("calibration-wizard/progress.json").readText()).getJSONObject("latest")}.getOrDefault(JSONObject())
+        val latest=runCatching{JSONObject(CalibrationRun.progressFile(context).readText()).getJSONObject("latest")}.getOrDefault(JSONObject())
         val points=linkedMapOf<String,MutableList<Point>>()
         val gray=JSONArray()
         for(task in latest.keys()){

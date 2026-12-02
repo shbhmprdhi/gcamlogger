@@ -18,7 +18,7 @@ object RawLab {
     @Suppress("DEPRECATION")
     fun capture(context:Context,id:String,iso:Int,exposureMs:Double,frameCount:Int=3,retainDng:Boolean=true,taskId:String="manual"):File {
         require(frameCount in 2..5)
-        require(!RecordingService.active) {"Stop passive recording first"}
+        require(!RecordingService.externalActive && (!RecordingService.active || RecordingService.comprehensive)) {"Stop external camera testing first"}
         require(exposureMs.isFinite() && exposureMs>0)
         val cm=context.getSystemService(CameraManager::class.java)
         val ch=cm.getCameraCharacteristics(id)

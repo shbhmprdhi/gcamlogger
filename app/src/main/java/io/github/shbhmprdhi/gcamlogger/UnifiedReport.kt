@@ -10,9 +10,10 @@ import java.security.MessageDigest
 
 /** One valid JSON document, including original media as streamed base64. */
 object UnifiedReport {
-    fun export(context:Context):File {
+    fun export(context:Context,allSessions:Boolean=false):File {
         val root=File(context.filesDir,"sessions")
-        val files=root.walkTopDown().filter{it.isFile}.sortedBy{it.relativeTo(root).invariantSeparatorsPath}.toList()
+        val selected=root.listFiles()?.filter{it.isDirectory&&(allSessions||CalibrationRun.id(context).isBlank()||CalibrationRun.belongs(context,it))}.orEmpty()
+        val files=selected.flatMap{it.walkTopDown().filter{f->f.isFile}.toList()}.sortedBy{it.relativeTo(root).invariantSeparatorsPath}.toList()
         val total=files.sumOf{it.length()}
         val dir=File(context.cacheDir,"exports").apply{mkdirs()}
         val dest=dir.resolve("GCamLogger-"+System.currentTimeMillis()+".json")
@@ -41,7 +42,7 @@ object UnifiedReport {
                                 if(parsed is JSONObject || parsed is org.json.JSONArray)write(",\"encoding\":\"json\",\"data\":"+parsed.toString())
                                 else write(",\"encoding\":\"text\",\"parse_error\":true,\"data\":"+quote(raw))
                             }
-                            file.extension.lowercase() in setOf("txt","tsv","md","log")&&file.length()<=16_000_000L->write(",\"encoding\":\"text\",\"data\":"+quote(file.readText()))
+                            file.extension.lowercase() in setOf("txt","tsv","md","log","jsonl")&&file.length()<=16_000_000L->write(",\"encoding\":\"text\",\"data\":"+quote(file.readText()))
                             else->{
                                 write(",\"encoding\":\"base64\",\"data\":\"")
                                 Base64OutputStream(out,Base64.NO_WRAP or Base64.NO_CLOSE).use{b64->file.inputStream().use{it.copyTo(b64)}}
