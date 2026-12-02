@@ -177,7 +177,7 @@ class MainActivity:ComponentActivity(){
                 status="Starting continuous USB logging"
                 val started=withTimeoutOrNull(60_000){while(!RecordingService.ready){delay(250);if(!UsbBridge.verified)error("USB connection interrupted")};true}?:false
                 if(!started){status="Logger did not become ready; check USB and resume";return@work}
-                if(!terminal(Calibration.statuses(this@MainActivity)["validation"]))validateRun()
+                if(!CalibrationRun.terminal(Calibration.statuses(this@MainActivity)["validation"]))validateRun()
             }
         }
         fun settings(action:String){runCatching{startActivity(Intent(action))}.onFailure{status="Open this setting manually"}}
