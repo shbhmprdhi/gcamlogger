@@ -8,7 +8,7 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES"/>
-    <queries><package android:name="com.android.camera"/></queries>
+    <queries><package android:name="com.android.camera"/><package android:name="org.codeaurora.snapcam"/><package android:name="com.android.mgc"/><package android:name="com.google.android.GoogleCamera"/><package android:name="com.google.android.GoogleCameraEng"/><package android:name="com.samsung.android.ruler"/><package android:name="com.samsung.android.scan3d"/></queries>
     <application android:label="GCamLogger" android:icon="@mipmap/ic_launcher" android:roundIcon="@mipmap/ic_launcher" android:allowBackup="false" android:theme="@android:style/Theme.Material.NoActionBar" android:usesCleartextTraffic="false" android:networkSecurityConfig="@xml/network_security_config">
         <activity android:name=".MainActivity" android:exported="true">
             <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>

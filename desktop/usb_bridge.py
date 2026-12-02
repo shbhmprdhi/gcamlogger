@@ -10,6 +10,7 @@ import secrets
 import shutil
 import subprocess
 import threading
+import time
 from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from collections import deque
@@ -40,25 +41,40 @@ def main():
             candidates.append(Path(os.environ[name]) / "platform-tools" / exe)
     local_adb = next((str(p) for p in candidates if p.is_file()), None)
     parser.add_argument("--adb", default=local_adb or shutil.which("adb") or "adb")
+    parser.add_argument("--no-adb-restart", action="store_true", help="Do not restart the shared ADB server at launcher startup")
     parser.add_argument("--serial", help="USB device serial (required if multiple)")
     args = parser.parse_args()
-    print("GCamLogger USB bridge 0.2.5", flush=True)
+    print("GCamLogger USB bridge 0.2.6", flush=True)
     print("[1/5] Checking Python and ADB:", sys.version.split()[0], args.adb, flush=True)
     try:
         version = subprocess.run([args.adb, "version"], capture_output=True, text=True, timeout=10, check=True)
         print(version.stdout.strip(), flush=True)
-        listing = subprocess.run([args.adb, "devices", "-l"], capture_output=True, text=True, timeout=20, check=True).stdout
+        if not args.no_adb_restart:
+            print("Refreshing ADB server (other ADB sessions may be interrupted)...", flush=True)
+            subprocess.run([args.adb, "kill-server"], capture_output=True, timeout=10)
+        subprocess.run([args.adb, "start-server"], capture_output=True, timeout=20, check=True)
     except FileNotFoundError:
         raise SystemExit("ADB not found. Put official platform-tools beside this folder, on PATH, or pass --adb with the full executable path.")
     except (subprocess.SubprocessError, OSError) as e:
         raise SystemExit("ADB startup failed: "+str(e))
     print("[2/5] Checking authorized USB device...", flush=True)
-    devices = [line.split()[0] for line in listing.splitlines()[1:] if len(line.split()) >= 2 and line.split()[1] == "device" and not (":" in line.split()[0] or line.split()[0].startswith("emulator-"))]
-    if args.serial:
-        if args.serial not in devices: raise SystemExit("Selected device is not an authorized USB device.")
-        serial = args.serial
-    elif len(devices) == 1: serial = devices[0]
-    else: raise SystemExit("Connect one unlocked USB phone, accept USB debugging, or use --serial.\n"+listing)
+    while True:
+        listing = subprocess.run([args.adb, "devices", "-l"], capture_output=True, text=True, timeout=20, check=True).stdout
+        rows = [line.split() for line in listing.splitlines()[1:] if len(line.split()) >= 2]
+        devices = [row[0] for row in rows if row[1]=="device" and ":" not in row[0] and not row[0].startswith("emulator-")]
+        if args.serial and args.serial in devices:
+            serial=args.serial;break
+        if not args.serial and len(devices)==1:
+            serial=devices[0];break
+        if not args.serial and len(devices)>1:
+            print("More than one authorized phone. Disconnect other phones or launch with --serial.", flush=True)
+        elif any(row[1]=="unauthorized" for row in rows):
+            print("ACTION REQUIRED: unlock phone and accept Allow USB debugging.", flush=True)
+        elif any(row[1]=="offline" for row in rows):
+            print("Phone offline: reconnect the data cable and unlock the phone.", flush=True)
+        else:
+            print("Waiting for USB phone. Connect data cable and enable USB debugging.", flush=True)
+        time.sleep(3)
     adb = [args.adb, "-s", serial]
     def run(cmd, timeout=20, input_data=None):
         return subprocess.run(adb+cmd, capture_output=True, timeout=timeout, input=input_data)

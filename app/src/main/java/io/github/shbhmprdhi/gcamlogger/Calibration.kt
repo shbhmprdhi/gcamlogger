@@ -23,10 +23,10 @@ object Calibration {
         for((id,lo,hi) in raw){
             val ladder=(listOf(lo,50,100,200,400,800,1600,3200,hi).filter{it in lo..hi}).distinct().sorted()
             for(iso in ladder)for((label,factor) in listOf("low" to 0.25,"mid" to 0.5,"high" to 1.0)){
-                list.add(Task("dark-$id-$iso-$label","Camera $id · dark · ISO $iso · $label","Cover this lens completely with an opaque material. Keep it covered. Use the same reference exposure as flat-field.","raw",id,iso,factor))
+                list.add(Task("flat-$id-$iso-$label","Camera $id · flat · ISO $iso · $label","Fill the frame with a uniformly lit matte target. Keep lighting fixed and avoid clipping. Set reference exposure so high is below saturation.","raw",id,iso,factor))
             }
             for(iso in ladder)for((label,factor) in listOf("low" to 0.25,"mid" to 0.5,"high" to 1.0)){
-                list.add(Task("flat-$id-$iso-$label","Camera $id · flat · ISO $iso · $label","Fill the frame with a uniformly lit matte target. Keep lighting fixed and avoid clipping. Set reference exposure so high is below saturation.","raw",id,iso,factor))
+                list.add(Task("dark-$id-$iso-$label","Camera $id · dark · ISO $iso · $label","Cover this lens completely with an opaque material. Keep it covered. Use the same reference exposure as flat-field.","raw",id,iso,factor))
             }
             for(light in listOf("daylight","warm","cool")){
                 list.add(Task("gray-$id-$light","Camera $id · gray card · $light","Fill the frame with a neutral gray card under $light illumination. Avoid mixed light and reflections; adjust reference exposure to avoid clipping.","raw",id,lo,1.0))

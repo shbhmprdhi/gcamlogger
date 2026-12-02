@@ -95,13 +95,14 @@ class RecordingService : Service() {
         }
         mark("guide started: "+plan.getOrNull(step).orEmpty())
         refresh()
+        GuideCue.announce(this,if(plan==TestPlan.bsg)"Open BSG GCam. "+plan.getOrNull(step).orEmpty() else "Open Mi Camera. "+plan.getOrNull(step).orEmpty())
     }
     private fun notification():Notification{
         val open=PendingIntent.getActivity(this,1,Intent(this,MainActivity::class.java).addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP).putExtra("openWizard",comprehensive),PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
         fun action(s:String,n:Int)=PendingIntent.getService(this,n,Intent(this,RecordingService::class.java).setAction(s),PendingIntent.FLAG_IMMUTABLE)
         val guide=when{
             stopping->"Saving the last log segment"
-            externalActive&&guided->plan.getOrNull(step)?.let{"${step+1}/${plan.size} · $it"}?:"Checklist complete"
+            externalActive&&guided->plan.getOrNull(step)?.let{"${if(plan==TestPlan.bsg)"BSG" else "Mi Camera"} · ${step+1}/${plan.size} · $it"}?:"Checklist complete"
             externalActive->"Use your camera; mark mode changes"
             nativeTask->"Native camera acquisition · return to GCamLogger"
             else->"Calibration logging active · return to Wizard for next test"
@@ -152,8 +153,8 @@ class RecordingService : Service() {
                         if(skip)skipped++ else confirmed++
                         if(wizardTask.isNotBlank())Calibration.record(this,stepKey(step),if(skip)"skipped" else "user_confirmed",folder?.name.orEmpty(),plan[step])
                         step++;advanceResolved()
-                        if(step>=plan.size){finishGuide();if(!comprehensive){requestStop("paused");return START_NOT_STICKY}}
-                        else mark(plan[step])
+                        if(step>=plan.size){GuideCue.announce(this,"Camera tests complete. Return to GCamLogger.");finishGuide();if(!comprehensive){requestStop("paused");return START_NOT_STICKY}}
+                        else {mark(plan[step]);GuideCue.announce(this,plan[step])}
                     }
                     refresh()
                 }

@@ -23,6 +23,17 @@ object CalibrationRun {
         event(context,"created","Fresh checklist; previous runs retained")
         return id
     }
+    @Synchronized fun reset(context:Context){
+        check(!RecordingService.active&&!RecordingService.nativeTask){"Stop collection before reset"}
+        for(dir in listOf(File(context.filesDir,"sessions"),File(context.cacheDir,"exports"))){
+            if(dir.exists())check(dir.deleteRecursively()){"Could not delete "+dir.name}
+        }
+        check(prefs(context).edit().clear().commit()){"Could not reset run identity"}
+        val ui=context.getSharedPreferences("usb_ui",Context.MODE_PRIVATE)
+        val edit=ui.edit()
+        ui.all.keys.filter{it.startsWith("lensReference-")||it=="referenceExposure"}.forEach{edit.remove(it)}
+        check(edit.commit()){"Could not reset exposure settings"}
+    }
     fun state(context:Context):String=prefs(context).getString("state","none").orEmpty()
     @Synchronized fun setState(context:Context,value:String,detail:String=""){
         if(id(context).isBlank())return
