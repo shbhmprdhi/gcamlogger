@@ -33,6 +33,9 @@ class MainActivity:ComponentActivity(){
     private var externalStatus by mutableStateOf("")
     private var pending:File?=null
     private var openWizard by mutableStateOf(false)
+    private var foreground by mutableStateOf(false)
+    override fun onResume(){super.onResume();foreground=true}
+    override fun onPause(){foreground=false;super.onPause()}
     private var importLabel="unlabeled"
     private var wizardImport=""
     private val permissions=registerForActivityResult(ActivityResultContracts.RequestMultiplePermissions()){}
@@ -94,7 +97,12 @@ class MainActivity:ComponentActivity(){
     @Composable private fun Action(label:String,enabled:Boolean=true,onClick:()->Unit){Button(onClick=onClick,enabled=enabled,modifier=Modifier.fillMaxWidth()){Text(label)}}
     @Composable private fun Secondary(label:String,enabled:Boolean=true,onClick:()->Unit){OutlinedButton(onClick=onClick,enabled=enabled,modifier=Modifier.fillMaxWidth()){Text(label)}}
     @Composable private fun Screen(){
-        var tab by rememberSaveable{mutableStateOf("Setup")}
+        var tab by rememberSaveable{mutableStateOf("Wizard")}
+        var menuOpen by remember{mutableStateOf(false)}
+        var resetConfirm by remember{mutableStateOf(false)}
+        var advanced by rememberSaveable{mutableStateOf(false)}
+        var previewStatus by remember{mutableStateOf("")}
+        var previewExposure by remember{mutableStateOf<Double?>(null)}
         var taskId by rememberSaveable{mutableStateOf("")}
         var reference by rememberSaveable{mutableStateOf(prefs.getString("referenceExposure","10")?:"10")}
         var keepDng by rememberSaveable{mutableStateOf(false)}
@@ -188,6 +196,13 @@ class MainActivity:ComponentActivity(){
             if(RecordingService.comprehensive&&RecordingService.active){startService(request.setAction("guide"))}
             else startForegroundService(request)
             tab="Live"
+            if(guided){
+                val packages=if(app=="stock")listOf("com.android.camera") else listOf("org.codeaurora.snapcam","com.android.mgc","com.google.android.GoogleCamera","com.google.android.GoogleCameraEng","com.samsung.android.ruler","com.samsung.android.scan3d")
+                val launches=packages.mapNotNull{packageManager.getLaunchIntentForPackage(it)}
+                GuideCue.announce(this,if(app=="stock")"Open Mi Camera and follow the notification" else "Open BSG GCam and follow the notification")
+                if(launches.size==1)scope.launch{delay(700);if(RecordingService.externalActive)runCatching{startActivity(launches.single())}}
+                else status=if(app=="stock")"Open Mi Camera manually" else "Open your BSG GCam manually; follow the notification"
+            }
         }
         fun terminal(v:String?)=CalibrationRun.terminal(v)
         fun export(saveFile:Boolean,allSessions:Boolean=false){work{
@@ -215,7 +230,7 @@ class MainActivity:ComponentActivity(){
             Row(Modifier.fillMaxWidth().padding(16.dp),verticalAlignment=Alignment.CenterVertically,horizontalArrangement=Arrangement.spacedBy(12.dp)){
                 Image(painterResource(R.drawable.ic_gcamlogger),contentDescription="Logo",modifier=Modifier.size(46.dp))
                 Column(Modifier.weight(1f)){Text("GCamLogger",style=MaterialTheme.typography.headlineSmall);Text(if(connected)"USB shell connected" else "Standard / USB not verified",style=MaterialTheme.typography.labelMedium)}
-                Text("v"+BuildConfig.VERSION_NAME,style=MaterialTheme.typography.labelSmall)
+                Column(horizontalAlignment=Alignment.End){Text("v"+BuildConfig.VERSION_NAME,style=MaterialTheme.typography.labelSmall);Box{TextButton(onClick={menuOpen=true}){Text("Menu ⋮")};DropdownMenu(expanded=menuOpen,onDismissRequest={menuOpen=false}){listOf("Wizard","Setup","Scan","Live","RAW","Report").forEach{item->DropdownMenuItem(text={Text(if(item=="Wizard")"Guided collection" else item)},onClick={tab=item;menuOpen=false})};DropdownMenuItem(text={Text("Reset all collected data")},enabled=!working&&!external&&!stopping,onClick={menuOpen=false;resetConfirm=true})}}}
             }
             if(working)LinearProgressIndicator(Modifier.fillMaxWidth())
             if(status.isNotBlank())Surface(color=MaterialTheme.colorScheme.surfaceVariant,modifier=Modifier.fillMaxWidth().padding(horizontal=16.dp),shape=MaterialTheme.shapes.medium){
@@ -244,79 +259,100 @@ class MainActivity:ComponentActivity(){
                         }
                     }
                     "Wizard"->{
-                        Text("Calibration wizard",style=MaterialTheme.typography.headlineMedium)
                         val done=tasks.count{terminal(progress[it.id])}
                         val skipped=tasks.count{progress[it.id] in setOf("skipped","user_confirmed_with_skips")}
-                        val outstanding=tasks.count{!terminal(progress[it.id])}
                         val current=tasks.firstOrNull{it.id==taskId}?:tasks.firstOrNull{!terminal(progress[it.id])}
-                        Panel("Comprehensive session",if(runId.isBlank())"Close other camera apps and aim at a well-lit scene. Start creates a fresh checklist and automatically runs hardware validation." else "$runId · "+if(logging&&comprehensive)state else if(runState=="running")"Interrupted — resume" else runState){
-                            if(!logging){
-                                if(runId.isBlank()||runState=="finished")Action(if(runId.isBlank())"Start comprehensive calibration" else "Start a new calibration run",camera&&notify&&connected&&!working&&tasks.isNotEmpty()){beginRun(true)}
-                                if(runId.isNotBlank())Secondary("Resume existing run",camera&&notify&&connected&&!working){beginRun(false)}
-                                if(!connected)Secondary("Connect USB first"){tab="Setup"}
-                                if(!camera||!notify)Secondary("Grant required permissions"){requestMissing()}
-                            }else if(comprehensive){
-                                Text(if(stopping||pauseRequested)"Saving current segment…" else if(loggerReady)"Continuous HAL / logcat recording active. Keep USB connected." else "Starting USB logging…")
-                                Secondary("Pause session",!stopping&&!pauseRequested){startService(Intent(this@MainActivity,RecordingService::class.java).setAction("stop"))}
-                            }else Text("Stop standalone Live recording before starting a comprehensive session.")
-                            if(runId.isNotBlank())Action("Finish, analyze & review report",!working&&!active&&!stopping){finishConfirm=true}
-                        }
-                        Panel("Progress","$done / ${tasks.size} steps resolved · $skipped with skips. Failed and partial steps remain outstanding."){
-
-                            LinearProgressIndicator(progress={if(tasks.isEmpty())0f else done.toFloat()/tasks.size},modifier=Modifier.fillMaxWidth())
-                            if(!camera)Action("Grant camera permission"){requestMissing()}
-                            Text("Start with USB validation. RAW tests run in the foreground; keep the phone steady and the app visible. Notification guidance is available during external camera tests.",style=MaterialTheme.typography.bodySmall)
-                        }
-                        if(current!=null)Panel(current.title,current.instruction){
-                            Text("Status: "+(progress[current.id]?:"pending"))
-                            when(current.kind){
-                                "validation"->Action("Retry validation",camera&&canCollect&&!working){work{validateRun()}}
-                                "raw"->{
-                                    OutlinedTextField(reference,{reference=it;prefs.edit().putString("referenceExposure",it).apply()},label={Text("Reference exposure at ISO 100 (ms)")},singleLine=true,modifier=Modifier.fillMaxWidth())
-                                    Text("Three exposure levels per ISO: ¼, ½ and full reference, scaled by 100 / ISO and clamped to sensor range. Use the same reference and lighting for matched dark / flat sets; inspect clipping.")
-                                    Row(verticalAlignment=Alignment.CenterVertically){Checkbox(checked=keepDng,onCheckedChange={keepDng=it});Text("Retain original DNGs (large)")}
-                                    val ref=reference.toDoubleOrNull()
-                                    val valid=ref!=null&&ref.isFinite()&&ref>0
-                                    Action("Capture 5 RAW frames",camera&&valid&&canCollect&&!working){nativeWork{
-                                        try{
-                                            val f=withContext(Dispatchers.IO){RawLab.capture(this@MainActivity,current.camera,current.iso,Calibration.exposure(this@MainActivity,current,ref!!),5,keepDng,current.id)}
-                                            Calibration.record(this@MainActivity,current.id,"completed",f.name)
-                                        }catch(e:Exception){Calibration.record(this@MainActivity,current.id,"failed",detail=e.toString());throw e}
-                                        finally{progress=Calibration.statuses(this@MainActivity)}
-                                        taskId="";status="RAW sample saved"
-                                    }}
-                                    val phase=current.id.substringBefore('-')
-                                    if(phase=="dark"||phase=="flat")Secondary("Run remaining $phase ladder for camera "+current.camera,camera&&valid&&!working&&!active){work{
-                                        val batch=tasks.filter{it.kind=="raw"&&it.camera==current.camera&&it.id.startsWith("$phase-")&&!terminal(progress[it.id])}
-                                        for((index,t) in batch.withIndex()){
-                                            if(RecordingService.pauseRequested||!RecordingService.active||!UsbBridge.verified){status="Ladder paused; completed points retained";break}
-                                            status="Camera ${t.camera} · $phase ${index+1}/${batch.size} · ISO ${t.iso}"
-                                            try{
-                                                val f=withContext(Dispatchers.IO){RawLab.capture(this@MainActivity,t.camera,t.iso,Calibration.exposure(this@MainActivity,t,ref!!),5,keepDng,t.id)}
-                                                Calibration.record(this@MainActivity,t.id,"completed",f.name)
-                                            }catch(e:CancellationException){throw e}catch(e:Exception){Calibration.record(this@MainActivity,t.id,"failed",detail=e.toString())}
-                                            progress=Calibration.statuses(this@MainActivity)
-                                        }
-                                        taskId="";status=if(RecordingService.pauseRequested||!RecordingService.active)"Ladder paused; resume remaining points" else "Ladder attempted. Check incomplete or failed steps."
-                                    }}
-                                }
-                                "external"->Action("Start notification-guided test",canCollect&&notify&&!working){recording(true,if(current.id=="bsg")"bsg" else "stock",current.id)}
-                                "media"->{
-                                    OutlinedTextField(mediaLabel,{mediaLabel=it},label={Text("Lens / mode details")},modifier=Modifier.fillMaxWidth())
-                                    Action("Import labeled original files",mediaLabel.isNotBlank()&&canCollect&&!working){importLabel=current.id+" · "+mediaLabel;wizardImport=current.id;media.launch(arrayOf("image/*","video/*","application/xml","text/xml","application/octet-stream"))}
-                                    Text("Import the originals for this specific checklist item. MP4 timing and payload bitrate are measured automatically. A successful import records user confirmation, not automatic mode verification.")
-                                }
+                        Text("Guided collection",style=MaterialTheme.typography.headlineMedium)
+                        LinearProgressIndicator(progress={if(tasks.isEmpty())0f else done.toFloat()/tasks.size},modifier=Modifier.fillMaxWidth())
+                        Text("$done / ${tasks.size} measurements resolved · $skipped with skips",style=MaterialTheme.typography.labelMedium)
+                        if(working||stopping||pauseRequested&&logging||logging&&!loggerReady){
+                            Panel("Collecting…",if(status.isNotBlank())status else state){
+                                LinearProgressIndicator(Modifier.fillMaxWidth())
+                                Text("Hold the phone steady and keep this screen open. The next instruction appears automatically.")
+                                if(logging)Secondary("Pause after current measurement",!stopping&&!pauseRequested){startService(Intent(this@MainActivity,RecordingService::class.java).setAction("stop"))}
                             }
-                            Secondary("Skip this step",canCollect&&!working){Calibration.record(this@MainActivity,current.id,"skipped",detail="User explicitly skipped");progress=Calibration.statuses(this@MainActivity);taskId=""}
-                        }else if(tasks.isNotEmpty())Panel("Checklist resolved","Review skipped steps and run analysis. User-confirmed external steps are not independently verified."){
-                            Action("Finish and review report",runId.isNotBlank()&&!working&&!active){finishConfirm=true}
+                        }else if(!connected||!camera||!notify){
+                            Panel("Get ready","Connect your laptop using the matching Python launcher. Allow camera and notification permissions."){
+                                if(!camera||!notify)Action("Allow permissions"){requestMissing()}
+                                if(!connected){Text(if(usbError.isBlank())"Waiting for USB activation" else usbError);Secondary("USB connection help"){tab="Setup"}}
+                            }
+                        }else if(!logging){
+                            Panel(if(runId.isBlank())"Ready to start" else "Collection paused","Keep USB connected. Close other camera apps and aim at a well-lit scene. The wizard will tell you when to change the target or lens."){
+                                Action(if(runId.isBlank())"Start / Next" else "Resume / Next",!working&&tasks.isNotEmpty()){beginRun(runId.isBlank())}
+                                if(runId.isNotBlank())Secondary("Review or save report",!working){tab="Report"}
+                            }
+                        }else if(external){
+                            Panel("Follow camera notification",guide){Action("Open current guide"){tab="Live"}}
+                        }else if(current!=null){
+                            val phase=current.id.substringBefore('-')
+                            val batch=if(current.kind=="raw"&&(phase=="dark"||phase=="flat"))tasks.filter{it.kind=="raw"&&it.camera==current.camera&&it.id.startsWith("$phase-")&&!terminal(progress[it.id])} else listOf(current)
+                            val lens=if(current.camera.isBlank())"" else remember(current.camera){
+                                runCatching{
+                                    val ch=getSystemService(android.hardware.camera2.CameraManager::class.java).getCameraCharacteristics(current.camera)
+                                    val face=when(ch.get(android.hardware.camera2.CameraCharacteristics.LENS_FACING)){android.hardware.camera2.CameraCharacteristics.LENS_FACING_FRONT->"Front";android.hardware.camera2.CameraCharacteristics.LENS_FACING_BACK->"Rear";else->"External"}
+                                    val focal=ch.get(android.hardware.camera2.CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)?.joinToString("/")
+                                    "$face camera ${current.camera}"+(focal?.let{" · $it mm"}?:"")
+                                }.getOrDefault("Camera "+current.camera)
+                            }
+                            val title=when(phase){"dark"->"Cover the lens";"flat"->"Aim at a uniform matte target";"gray"->"Aim at the neutral gray card";else->current.title}
+                            LaunchedEffect(current.id){previewStatus="Opening viewfinder…";previewExposure=null;advanced=false;GuideCue.announce(this@MainActivity,title)}
+                            Panel(title,if(lens.isNotBlank())lens+" · "+current.instruction else current.instruction){
+                                when(current.kind){
+                                    "validation"->Action("Next · retry validation",canCollect&&!working){work{validateRun()}}
+                                    "raw"->{
+                                        if(foreground&&camera&&canCollect){
+                                            key(current.camera){LensViewfinder(current.camera,Modifier.fillMaxWidth().height(240.dp),{previewStatus=it},{previewExposure=it})}
+                                            Text(previewStatus,style=MaterialTheme.typography.bodySmall)
+                                            Text("Framing preview uses auto exposure. RAW capture uses separate manual exposure.",style=MaterialTheme.typography.bodySmall)
+                                        }
+                                        if(phase=="dark")Text("Use an opaque cover; a dim viewfinder alone does not prove the sensor is dark.")
+                                        if(phase=="flat")Text("Fill the viewfinder with a uniformly lit matte surface; keep lighting unchanged for this batch.")
+                                        if(phase=="gray")Text("Use only the specified lighting, with the gray card filling the frame.")
+                                        if(batch.size>1)Text("Next captures all ${batch.size} remaining ISO/exposure points for this lens. Five RAW frames per point.")
+                                        val savedRef=prefs.getString("lensReference-"+runId+"-"+current.camera,null)?.toDoubleOrNull()
+                                        val matchedRef=savedRef?:reference.toDoubleOrNull()?.takeIf{it.isFinite()&&it>0}?:10.0
+                                        val suggested=if(phase=="flat"&&savedRef==null)previewExposure?:matchedRef else if(phase=="gray")previewExposure?:matchedRef else matchedRef
+                                        val ref=if(advanced)reference.toDoubleOrNull()?.takeIf{it.isFinite()&&it>0}?:suggested else suggested
+                                        Action("Next · capture",canCollect&&!working){nativeWork{
+                                            delay(500)
+                                            if(phase=="flat"||phase=="dark")prefs.edit().putString("lensReference-"+runId+"-"+current.camera,ref.toString()).apply()
+                                            val pending=batch
+                                            for((index,t) in pending.withIndex()){
+                                                if(RecordingService.pauseRequested||!RecordingService.active||!UsbBridge.verified){status="Paused; completed measurements retained";break}
+                                                status="$lens · $phase ${index+1}/${pending.size} · ISO ${t.iso}"
+                                                try{
+                                                    val f=withContext(Dispatchers.IO){RawLab.capture(this@MainActivity,t.camera,t.iso,Calibration.exposure(this@MainActivity,t,ref),5,keepDng,t.id)}
+                                                    Calibration.record(this@MainActivity,t.id,"completed",f.name)
+                                                }catch(e:CancellationException){throw e}catch(e:Exception){Calibration.record(this@MainActivity,t.id,"failed",detail=e.toString());status="Capture failed: "+e.message;break}
+                                                progress=Calibration.statuses(this@MainActivity)
+                                            }
+                                            taskId="";progress=Calibration.statuses(this@MainActivity)
+                                        }}
+                                        TextButton(onClick={advanced=!advanced}){Text(if(advanced)"Hide capture options" else "Capture options")}
+                                        if(advanced){
+                                            OutlinedTextField(reference,{reference=it},label={Text("Manual ISO 100 reference ms")},singleLine=true,modifier=Modifier.fillMaxWidth())
+                                            Row(verticalAlignment=Alignment.CenterVertically){Checkbox(checked=keepDng,onCheckedChange={keepDng=it});Text("Retain original DNGs")}
+                                            Text("Keep the same exposure reference for matched dark and flat sets. Changing it may invalidate noise fitting.")
+                                        }
+                                    }
+                                    "external"->Action(if(current.id=="bsg")"Next · open BSG GCam" else "Next · open Mi Camera",canCollect&&!working){recording(true,if(current.id=="bsg")"bsg" else "stock",current.id)}
+                                    "media"->{
+                                        Action("Next · select original files",canCollect&&!working){importLabel=current.id;wizardImport=current.id;media.launch(arrayOf("image/*","video/*","application/xml","text/xml","application/octet-stream"))}
+                                        Text("Select originals for this test. A canceled picker leaves this step pending.")
+                                    }
+                                }
+                                TextButton(onClick={batch.forEach{Calibration.record(this@MainActivity,it.id,"skipped",detail="User explicitly skipped guided batch")};progress=Calibration.statuses(this@MainActivity);taskId=""},enabled=canCollect&&!working){Text(if(batch.size>1)"Skip this lens/target batch" else "Skip this step")}
+                            }
+                            TextButton(onClick={startService(Intent(this@MainActivity,RecordingService::class.java).setAction("stop"))},enabled=!working){Text("Pause collection")}
+                        }else{
+                            Panel("Collection complete","Review skipped and failed tests, calculate candidate calibration and save a single JSON."){
+                                Action("Next · finish and analyze",!working&&!active){finishConfirm=true}
+                            }
                         }
-                        Panel("Analysis","Candidate noise fits from matched dark/flat exposures and gray-card neutral gains. Not validated GCam coefficients."){
-                            Action("Calculate preliminary calibration",!working&&!logging){work{val f=withContext(Dispatchers.IO){CalibrationAnalysis.run(this@MainActivity)};status="Analysis saved: "+f.name}}
-                        }
-                        Panel("Review checklist"){
-                            Secondary(if(showAll)"Hide full checklist" else "Show every step"){showAll=!showAll}
-                            if(showAll)tasks.forEach{t->TextButton(enabled=!working&&!external&&!stopping,onClick={taskId=t.id}){Text(t.title+" · "+(progress[t.id]?:"pending"))}}
+                        TextButton(onClick={showAll=!showAll}){Text(if(showAll)"Hide detailed checklist" else "Review detailed checklist")}
+                        if(showAll){
+                            tasks.forEach{t->TextButton(enabled=!working&&!external&&!stopping,onClick={taskId=t.id}){Text(t.title+" · "+(progress[t.id]?:"pending"))}}
+                            if(runId.isNotBlank())Secondary("Finish incomplete run",!working&&!active&&!stopping){finishConfirm=true}
                         }
                     }
                     "Scan"->{
@@ -346,7 +382,7 @@ class MainActivity:ComponentActivity(){
                         Panel(if(external)"● Recording external tests" else if(logging)"● Continuous calibration logging" else "Record external camera apps",state){
                             if(external){
                                 Text(guide,style=MaterialTheme.typography.titleMedium)
-                                Secondary("Open Mi Camera"){val launch=packageManager.getLaunchIntentForPackage("com.android.camera");if(launch!=null)startActivity(launch)else status="Open your camera manually"}
+                                Text("Open the camera app named in the guide. Expand the ongoing notification to see the next instruction and Done / next action.")
                                 Secondary("Mark / next"){startService(Intent(this@MainActivity,RecordingService::class.java).setAction("mark"))}
                                 Secondary("Skip"){startService(Intent(this@MainActivity,RecordingService::class.java).setAction("skip"))}
                                 Action(if(comprehensive)"End test / return to Wizard" else "Stop logging"){startService(Intent(this@MainActivity,RecordingService::class.java).setAction(if(comprehensive)"end-guide" else "stop"));if(comprehensive)tab="Wizard"}
@@ -387,11 +423,13 @@ class MainActivity:ComponentActivity(){
                     }
                 }
             }}
-            HorizontalDivider()
-            Row(Modifier.fillMaxWidth().padding(horizontal=4.dp,vertical=4.dp),horizontalArrangement=Arrangement.SpaceEvenly){
-                listOf("Setup","Wizard","Scan","Live","RAW","Report").forEach{item->TextButton(onClick={tab=item},contentPadding=PaddingValues(horizontal=3.dp,vertical=6.dp)){Text(item,style=MaterialTheme.typography.labelSmall,color=if(tab==item)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant)}}
-            }
+            if(tab!="Wizard"&&tab!="Live")TextButton(onClick={tab="Wizard"},modifier=Modifier.fillMaxWidth()){Text("Return to guided collection")}
         }
+        if(resetConfirm)AlertDialog(onDismissRequest={resetConfirm=false},title={Text("Delete all collected data?")},text={Text("All GCamLogger sessions, imported copies, RAW samples, logs, analysis and cached reports will be permanently deleted. Original gallery photos, saved exports outside the app and USB authorization are not removed.")},confirmButton={TextButton(onClick={resetConfirm=false;work{
+            if(RecordingService.active){startService(Intent(this@MainActivity,RecordingService::class.java).setAction("stop"));check(withTimeoutOrNull(100_000){while(RecordingService.active)delay(250);true}==true){"Logger still saving; retry reset when stopped"}}
+            withContext(Dispatchers.IO){CalibrationRun.reset(this@MainActivity)}
+            runId="";runState="none";taskId="";progress=emptyMap();tasks=Calibration.tasks(this@MainActivity);reference="10";keepDng=false;tab="Wizard";status="All local collection data cleared. Start a fresh run."
+        }}){Text("Delete and restart")}},dismissButton={TextButton(onClick={resetConfirm=false}){Text("Cancel")}})
         if(finishConfirm)AlertDialog(onDismissRequest={finishConfirm=false},title={Text("Finish this run?")},text={Text("The app will stop logging, calculate preliminary calibration and list missing, failed or skipped steps. Partial runs can be resumed later.")},confirmButton={TextButton(onClick={finishConfirm=false;finishRun()}){Text("Finish & analyze")}},dismissButton={TextButton(onClick={finishConfirm=false}){Text("Continue collecting")}})
         release?.let{r->AlertDialog(onDismissRequest={release=null},title={Text("Update "+r.tag)},text={Column(Modifier.heightIn(max=300.dp).verticalScroll(rememberScrollState())){Text(r.notes)}},confirmButton={TextButton(onClick={release=null;work{
             if(!packageManager.canRequestPackageInstalls()){startActivity(Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,Uri.parse("package:"+packageName)));status="Allow installs and check again"}

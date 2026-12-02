@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.6 — Guided collection redesign
+
+- Default to a single guided flow; move manual tools and report/update screens into Menu.
+- Camera2 framing viewfinder, lens/target prompts, automatic per-lens RAW ladders and optional advanced capture options. Preview releases before acquisition.
+- Flat-first new runs use preview-derived reference exposure where available, retain matched reference for dark frames. Existing plans remain resumable.
+- Chime/toast and notification instructions for external camera steps; open Mi Camera or a recognized single GCam package when available.
+- Confirmed reset stops collection and removes all app-owned sessions and cached reports; does not remove external originals.
+- Launcher refreshes ADB server at startup (opt-out --no-adb-restart), polls for a phone and prompts for authorization/cable issues.
+
 ## 0.2.5 — USB activation troubleshooting
 
 - Windows launcher uses `python` only and validates Python and the extracted script before running.

@@ -10,8 +10,8 @@ android {
         applicationId = "io.github.shbhmprdhi.gcamlogger"
         minSdk = 30
         targetSdk = 36
-        versionCode = 10
-        versionName = "0.2.5"
+        versionCode = 11
+        versionName = "0.2.6"
     }
     val keyPath = System.getenv("ANDROID_KEYSTORE_PATH")
     if (!keyPath.isNullOrBlank()) {
