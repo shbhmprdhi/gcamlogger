@@ -153,4 +153,5 @@ jobs:
           set -euo pipefail
           cp CHANGELOG.md "$RUNNER_TEMP/release-notes.md"
           printf '\n<!-- GCamLogger versionCode: %s -->\n' "$VERSION_CODE" >> "$RUNNER_TEMP/release-notes.md"
-          gh release create "$TAG" release/GCamLogger.apk release/SHA256SUMS.txt --prerelease --title "GCamLogger $VERSION preview" --notes-file "$RUNNER_TEMP/release-notes.md" --target "$GITHUB_SHA"
+          (cd desktop && zip -q ../release/GCamLogger-USB-bridge.zip usb_bridge.py Activate-GCamLogger.bat)
+          gh release create "$TAG" release/GCamLogger.apk release/SHA256SUMS.txt release/GCamLogger-USB-bridge.zip --prerelease --title "GCamLogger $VERSION preview" --notes-file "$RUNNER_TEMP/release-notes.md" --target "$GITHUB_SHA"

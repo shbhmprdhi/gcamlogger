@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.2.0 — USB diagnostics and unified evidence
+
+- Replace Wireless ADB setup with an authenticated USB reverse bridge; laptop remains connected. No root or Wi-Fi required.
+- Native per-camera YUV feed probes: capture-result metadata, timestamps, physical results, sampled luma statistics and measured delivery rate.
+- Continuous camera-related laptop logcat plus camera service snapshots and guided external camera tests.
+- Single JSON report with structured metadata, logs, session groups, SHA-256 and base64 media; retains previous local sessions.
+- Correct Rational and complex Camera2 JSON serialization and include advertised high-resolution streams.
+- Device verification pending; no claim to capture private external-app frames or automatically fit calibration.
+
 ## 0.1.3 — Local ADB and standard mode
 
 - Make the existing localhost-only ADB transport explicit; discover this phone's advertised pairing and connection ports using Android DNS-SD, with manual fallback.
