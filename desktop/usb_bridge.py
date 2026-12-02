@@ -8,6 +8,7 @@ import secrets
 import shutil
 import subprocess
 import threading
+from pathlib import Path
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from collections import deque
 
@@ -28,7 +29,8 @@ MAX = 2_000_000
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--adb", default=shutil.which("adb") or "adb")
+    local_adb = Path(__file__).resolve().parent / ("adb.exe" if __import__("os").name=="nt" else "adb")
+    parser.add_argument("--adb", default=str(local_adb) if local_adb.is_file() else (shutil.which("adb") or "adb"))
     parser.add_argument("--serial", help="USB device serial (required if multiple)")
     args = parser.parse_args()
     listing = subprocess.run([args.adb, "devices", "-l"], capture_output=True, text=True, check=True).stdout
@@ -39,8 +41,8 @@ def main():
     elif len(devices) == 1: serial = devices[0]
     else: raise SystemExit("Connect one unlocked USB phone, accept USB debugging, or use --serial.\n"+listing)
     adb = [args.adb, "-s", serial]
-    def run(cmd, timeout=20):
-        return subprocess.run(adb+cmd, capture_output=True, timeout=timeout)
+    def run(cmd, timeout=20, input_data=None):
+        return subprocess.run(adb+cmd, capture_output=True, timeout=timeout, input=input_data)
     identity = run(["shell", "id"]).stdout.decode("utf-8", "replace")
     if "uid=2000(shell)" not in identity and "uid=0(root)" not in identity:
         raise SystemExit("ADB shell identity could not be verified.")
@@ -119,12 +121,34 @@ def main():
     port=server.server_address[1]
     reverse=run(["reverse","tcp:38491","tcp:"+str(port)])
     if reverse.returncode: server.server_close();raise SystemExit(reverse.stderr.decode("utf-8","replace"))
-    print("\nUSB bridge ready. Keep USB connected and this window open.")
-    print("Open GCamLogger > USB setup. Enter this session token:\n\n"+token+"\n")
-    print("Ctrl+C stops the bridge and removes USB forwarding.",flush=True)
-    try: server.serve_forever()
+    # Start accepting requests before the phone verifies its credential.
+    worker = threading.Thread(target=server.serve_forever, daemon=True)
+    worker.start()
+    try:
+        current = run(["shell", "am get-current-user"], 10).stdout.decode("utf-8", "replace").strip()
+        if not current.isdecimal(): raise SystemExit("Cannot identify the current Android user.")
+        package = "io.github.shbhmprdhi.gcamlogger"
+        # Secret goes over ADB stdin, not host argv, terminal output, or an Activity intent.
+        # The provider requires android.permission.DUMP and verifies the Binder caller UID.
+        command = ('IFS= read -r TOKEN; content call --user '+current+
+                   ' --uri content://'+package+'.usb-provision --method provision --arg "$TOKEN"')
+        print("Activating GCamLogger automatically...", flush=True)
+        provision = run(["shell", "-T", command], 30, (token+"\n").encode("ascii"))
+        reply = provision.stdout.decode("utf-8", "replace")
+        if provision.returncode or not re.search(r"\bstatus=connected(?:[},\s]|$)", reply):
+            if "status=recording_active" in reply:
+                raise SystemExit("Stop the active GCamLogger recording and run the launcher again.")
+            raise SystemExit("Automatic activation failed. Install GCamLogger v0.2.2 or newer, unlock the phone and retry. No session token needs to be entered.")
+        launched = run(["shell", "am", "start", "--user", current, "-n", package+"/.MainActivity"], 15)
+        if launched.returncode or b"Error:" in launched.stdout+launched.stderr:
+            print("USB verified. Open GCamLogger manually.", flush=True)
+        else:
+            print("USB verified. GCamLogger is ready.", flush=True)
+        print("Keep USB connected and this window open. Ctrl+C stops the bridge.", flush=True)
+        while worker.is_alive(): worker.join(1)
     except KeyboardInterrupt: pass
     finally:
+        server.shutdown()
         stop_log()
         server.server_close()
         try: run(["shell","cmd media.camera watch stop"],5)

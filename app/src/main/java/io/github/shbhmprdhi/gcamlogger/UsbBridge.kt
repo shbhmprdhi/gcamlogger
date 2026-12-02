@@ -13,16 +13,18 @@ object UsbBridge {
         private set
 
     fun connect(value:String):String {
-        require(value.matches(Regex("[A-Za-z0-9_-]{20,80}"))){"Enter the token printed on your laptop."}
+        require(value.matches(Regex("[A-Za-z0-9_-]{20,80}"))){"Invalid USB session credential"}
         token=value;verified=false
-        val id=call("id",4096,5)
-        check(id.contains("uid=2000(shell)")||id.contains("uid=0(root)")){"USB shell identity not verified"}
-        identity=id.trim();verified=true
-        return identity
+        try {
+            val id=call("id",4096,5)
+            check(id.contains("uid=2000(shell)")||id.contains("uid=0(root)")){"USB shell identity not verified"}
+            identity=id.trim();verified=true
+            return identity
+        }catch(e:Exception){disconnect();throw e}
     }
     fun disconnect(){verified=false;token="";identity=""}
     fun shell(command:String,maxBytes:Int=2_000_000,seconds:Long=20):String {
-        check(verified){"Connect the USB bridge first"}
+        check(verified){"Run the laptop USB launcher first"}
         return call(command,maxBytes,seconds)
     }
     private fun call(command:String,maxBytes:Int,seconds:Long):String {

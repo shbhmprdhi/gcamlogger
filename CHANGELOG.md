@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.2.2 — One-click USB activation
+
+- Remove manual token entry. The laptop generates an in-memory credential, provisions it over authenticated USB ADB through a permission- and UID-restricted provider, verifies shell access, and opens the app.
+- Start the HTTP bridge before provisioning and remove forwarding on exit or activation failure. Prefer adb beside the launcher when available.
+- Preserve the calibration wizard, recording, RAW analysis and unified JSON. Use matching APK and USB bridge ZIP. No Wi-Fi or root required.
+
 ## 0.2.1 — Guided calibration wizard
 
 - Persistent per-camera validation, dark/flat ISO and exposure ladders, gray-card lighting tasks, labeled media and external camera test checklist. Failed/partial/skipped/confirmed outcomes distinguished.

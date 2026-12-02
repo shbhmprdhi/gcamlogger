@@ -21,7 +21,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import kotlinx.coroutines.*
@@ -104,7 +103,6 @@ class MainActivity:ComponentActivity(){
         var camera by remember{mutableStateOf(granted(Manifest.permission.CAMERA))}
         var notify by remember{mutableStateOf(notifyGranted())}
         var connected by remember{mutableStateOf(UsbBridge.verified)}
-        var token by remember{mutableStateOf("")}
         var active by remember{mutableStateOf(RecordingService.active)}
         var guide by remember{mutableStateOf(RecordingService.guideText)}
         var state by remember{mutableStateOf(RecordingService.state)}
@@ -130,6 +128,7 @@ class MainActivity:ComponentActivity(){
             }
         }
         LaunchedEffect(externalStatus){if(externalStatus.isNotBlank())status=externalStatus}
+        LaunchedEffect(connected){if(connected&&tab=="Setup"){status="USB shell verified automatically";tab="Wizard"}}
         fun work(task:suspend ()->Unit){if(working)return;busy=true;scope.launch{try{task()}catch(e:CancellationException){throw e}catch(e:Exception){status=e.message?:e.toString()}finally{busy=false}}}
         fun settings(action:String){runCatching{startActivity(Intent(action))}.onFailure{status="Open this setting manually"}}
         fun recording(guided:Boolean,app:String="stock",wizard:String=""){
@@ -163,12 +162,10 @@ class MainActivity:ComponentActivity(){
                         }
                         if(!connected)Panel("2. Connect your laptop","Enable USB debugging under Developer options. Use a data cable, unlock the phone and approve the computer's RSA prompt."){
                             Secondary("Open Developer options"){settings(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS)}
-                            Text("On the laptop, install Python 3 and official Android Platform Tools. Run desktop/Activate-GCamLogger.bat (Windows) or python3 desktop/usb_bridge.py. Keep the cable and laptop window open.")
-                            OutlinedTextField(token,{token=it.trim()},label={Text("Session token from laptop")},singleLine=true,visualTransformation=PasswordVisualTransformation(),modifier=Modifier.fillMaxWidth())
-                            Action("Verify USB shell",!working&&!active&&token.length>=20){work{
-                                val id=withContext(Dispatchers.IO){UsbBridge.connect(token)}
-                                token="";connected=true;status="Verified: "+id;tab="Wizard"
-                            }}
+                            Text("Install Python 3 and Android Platform Tools on your laptop. Extract the matching USB bridge ZIP and double-click Activate-GCamLogger.bat (or run python3 desktop/usb_bridge.py).")
+                            Text("The launcher starts the bridge, provisions its private session credential and verifies shell access automatically. No token entry.")
+                            LinearProgressIndicator(modifier=Modifier.fillMaxWidth())
+                            Text("Waiting for laptop activation… Keep this phone unlocked and USB connected.",style=MaterialTheme.typography.bodySmall)
                             Secondary("Continue with standard access"){tab="Scan"}
                         }else Panel("2. USB shell verified",UsbBridge.identity){
                             Text("Keep the laptop connected throughout privileged diagnostics. Disconnecting removes shell access.")

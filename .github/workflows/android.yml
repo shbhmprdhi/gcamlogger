@@ -53,6 +53,8 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.11.1'
+      - name: Validate USB bridge Python source
+        run: python3 -m py_compile desktop/usb_bridge.py
       - name: Dependency report
         run: gradle --no-daemon :app:dependencies --configuration debugRuntimeClasspath > dependency-tree.txt
       - name: Compile, check duplicate classes, test and lint
