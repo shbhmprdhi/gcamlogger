@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.2.4 — Comprehensive session reliability
+
+- Wait for continuous logger readiness before capture; start hardware validation automatically on a new run or retry it when incomplete.
+- Pause at native capture boundaries, drain and close log segments, and flag truncated diagnostic output in the completeness report.
+- Reserve manual Scan/RAW controls for use outside a comprehensive run. Preserve all prior evidence and signing identity.
+
+
 ## 0.2.3 — Comprehensive calibration runs
 
 - Start one continuous USB log service across validation, RAW, external camera tests and media collection; external notification guide reuses the same service.
